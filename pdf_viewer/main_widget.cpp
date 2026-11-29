@@ -5518,10 +5518,17 @@ void MainWidget::set_inverse_search_command(const std::wstring& new_command) {
     tab_owner()->inverse_search_command = new_command;
 }
 
-void MainWidget::focusInEvent(QFocusEvent* /*ev*/) {
+void MainWidget::focusInEvent(QFocusEvent* ev) {
     auto owner = tab_owner();
+    if (ev->reason() == Qt::MouseFocusReason) ++owner->split_focus_generation_;
     owner->focused_pane_ = this;
-    if (doc() && !is_blank_canvas(doc()->get_path())) owner->window_tabs.add(doc()->get_path());
+    // Qt also focuses panes temporarily while restoring layouts or activating
+    // a native window. Only a user's pane selection counts as a tab visit.
+    const auto reason = ev->reason();
+    const bool selecting_pane = reason == Qt::MouseFocusReason || reason == Qt::TabFocusReason ||
+        reason == Qt::BacktabFocusReason || reason == Qt::ShortcutFocusReason;
+    if (selecting_pane && doc() && !is_blank_canvas(doc()->get_path()))
+        owner->window_tabs.add(doc()->get_path());
     owner->update_split_focus();
     owner->refresh_titlebar();
     int index = -1;
@@ -11668,8 +11675,11 @@ void MainWidget::focus_split_pane(int side) {
     MainWidget* previous = owner->active_pane();
     previous->stop_temporary_eraser();
     if (previous->is_drawing) previous->finish_drawing(previous->mapFromGlobal(QCursor::pos()));
+    ++owner->split_focus_generation_;
     owner->focused_pane_ = target;
     target->setFocus(Qt::ShortcutFocusReason);
+    if (target->doc() && !is_blank_canvas(target->doc()->get_path()))
+        owner->window_tabs.add(target->doc()->get_path());
     owner->update_split_focus();
     owner->refresh_titlebar();
 }
@@ -11729,6 +11739,15 @@ void MainWidget::toggle_split(Qt::Orientation orientation) {
 #ifndef SIOYEK_ANDROID
     MainWidget* owner = tab_owner();
     if (owner != this) { owner->toggle_split(orientation); return; }
+    const auto recent = window_tabs.recent_paths();
+    auto restore_recent = [&] {
+        // Creating/removing a viewport is not a visit to its companion tab.
+        // Keep the selected tab consistent even if Qt did not send FocusIn.
+        auto pane = active_pane();
+        if (pane->doc() && !is_blank_canvas(pane->doc()->get_path()))
+            window_tabs.add(pane->doc()->get_path());
+        window_tabs.restore_recent(recent);
+    };
     auto remember_divider = [&] {
         const auto sizes = pdf_splitter_->sizes();
         if (sizes.size() == 2 && sizes[0] + sizes[1] > 0)
@@ -11798,6 +11817,7 @@ void MainWidget::toggle_split(Qt::Orientation orientation) {
         resizeEvent(&paneResize);
         update_split_focus();
         setFocus();
+        restore_recent();
         refresh_titlebar();
         invalidate_render();
         return;
@@ -11859,11 +11879,18 @@ void MainWidget::toggle_split(Qt::Orientation orientation) {
     command_hints_label->raise();
     update_split_focus();
     focus_split_pane(focus_second ? 1 : 0);
+    restore_recent();
     // Showing/reparenting the second QMainWindow can queue a focus event.
     // Restore the intended focus once those layout events have completed.
-    if (restoring_companion) QTimer::singleShot(0, this, [this, pane = QPointer<MainWidget>(right), focus_second] {
-        if (pane && split_pane_ == pane) focus_split_pane(focus_second ? 1 : 0);
-    });
+    if (restoring_companion) QTimer::singleShot(0, this,
+        [this, pane = QPointer<MainWidget>(right), focus_second, generation = split_focus_generation_] {
+            // A swap or explicit focus change may already have superseded this
+            // layout request. Never focus the old side or promote its PDF then.
+            if (!pane || split_pane_ != pane || generation != split_focus_generation_) return;
+            const auto current_recent = window_tabs.recent_paths();
+            focus_split_pane(focus_second ? 1 : 0);
+            window_tabs.restore_recent(current_recent);
+        });
     invalidate_render();
 #endif
 }

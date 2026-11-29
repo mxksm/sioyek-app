@@ -355,8 +355,10 @@ static void test_swap_recent_tabs(MainWidget* owner, const std::wstring& a,
                 shortcut(Qt::Key_A, Qt::NoModifier);
                 check(owner->active_pane()->doc()->get_path() == c,
                     "a still selects the previous document after swapping");
+                shortcut(Qt::Key_A, Qt::NoModifier);
+                check(owner->active_pane()->doc()->get_path() == active_path,
+                    "second a returns to the swapped active PDF");
                 // Exercise the held-Control switcher's selection as well.
-                owner->active_pane()->open_document(active_path);
                 owner->cycle_recent_tab(1);
                 const auto& tabs = owner->window_tabs;
                 check(tabs.cycling_paths()[tabs.cycling_index()] == c,
@@ -364,6 +366,24 @@ static void test_swap_recent_tabs(MainWidget* owner, const std::wstring& a,
                 owner->finish_recent_tab_cycle(true); settle();
                 check(owner->active_pane()->doc()->get_path() == c,
                     "Ctrl+Tab commits the previous document");
+                owner->active_pane()->open_document(active_path);
+                const auto before_reopen = owner->window_tabs.recent_paths();
+                owner->toggle_split(orientation); settle();
+                owner->toggle_split(orientation); settle();
+                check(owner->active_pane()->doc()->get_path() == active_path,
+                    "reopening split preserves active PDF");
+                check(owner->window_tabs.recent_paths() == before_reopen,
+                    "reopening split preserves MRU order");
+                // Swap before the queued layout-focus callback runs.
+                owner->toggle_split(orientation); settle();
+                owner->toggle_split(orientation);
+                owner->swap_split_panes();
+                auto swapped_active = owner->active_pane();
+                settle();
+                check(owner->active_pane() == swapped_active,
+                    "queued split restoration cannot undo a subsequent swap's focus");
+                check(owner->window_tabs.recent_paths() == before_reopen,
+                    "rapid reopen and swap preserves MRU order");
                 owner->toggle_split(orientation); settle();
             }
         }

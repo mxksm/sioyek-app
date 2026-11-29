@@ -282,6 +282,7 @@ public:
     bool remembered_split_focus_second_ = false;
     double remembered_split_fraction_[2] = {0.5, 0.5}; // side by side, stacked
     QPointer<MainWidget> focused_pane_;
+    uint64_t split_focus_generation_ = 0; // invalidate queued restoration after an intentional focus change
     QSplitter* pdf_splitter_ = nullptr;
     QWidget* pane_focus_indicator_ = nullptr;
 
