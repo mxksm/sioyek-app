@@ -137,7 +137,8 @@ layout's shortcut reorients the existing panes; repeating the current layout's
 shortcut collapses the split. Both PDFs, their reading positions, and focus stay
 intact when changing orientation. Drag the divider to adjust the proportions.
 Keyboard resizing moves the divider by 5% per press, regardless of the focused
-pane, and accepts a numeric count. Resizing leaves both PDFs' reading positions
+pane, and accepts a numeric count. Moving the divider with the mouse or keyboard
+fits both PDFs to their pane widths, keeping their vertical reading positions
 and focus unchanged; the same commands are available in `:`.
 In split view, tab selection and document pickers act on the focused pane.
 Closing the active tab returns to the most recently focused tab that is still open.
@@ -460,6 +461,10 @@ existing note’s previous text or removes an unfinished new note.
 Selected text notes can be moved on the PDF: click a note once to select it
 (yellow), then left-drag it to its new position. Its text, size and formatting
 are preserved, and the position is saved. Double-click still opens the editor.
+**Cmd+Plus** (or **Cmd+=**) and **Cmd+Minus** scale a selected note by 10%,
+changing its actual font size and box dimensions together around the top-left
+corner. They also work while editing: `:wq` saves the new size and `:q` restores
+the original. Scaling a selected note outside the editor saves immediately.
 
 In a split, the active pane's page badge uses the theme's selection color. With
 the status badge hidden, a small ACTIVE badge identifies that pane instead.

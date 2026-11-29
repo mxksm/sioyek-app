@@ -44,12 +44,43 @@ static void test(MainWidget* pane){
   check(pane->custom_status_message==L"modified-click","genuine modified click still invokes its macro");
  }
 }
+static void test_plain_selection_click(MainWidget* pane) {
+ pane->setFocus(); pane->dv()->set_zoom_level(.8f,true); pane->dv()->goto_offset_within_page(0,240);
+ pane->set_overview_page({}); pane->recent_clicks.clear(); settle();
+ for(int i=0;i<100 && pane->doc()->find_generic_locations(L"Theorem",L"1").empty();++i) settle();
+ check(!pane->doc()->find_generic_locations(L"Theorem",L"1").empty(),"fixture has inferred reference targets");
+ std::vector<fz_stext_char*> chars; get_flat_chars_from_stext_page(pane->doc()->get_stext_with_page_number(0),chars);
+ std::wstring text; for(auto ch:chars) text.push_back(ch->c);
+ const auto offset=text.find(L"Theorem 1"); check(offset!=std::wstring::npos,"fixture has plain theorem text");
+ auto point=[&](fz_stext_char* ch){auto r=fz_rect_from_quad(ch->quad);auto p=pane->dv()->document_to_window_pos_in_pixels_uncentered(DocumentPos{0,(r.x0+r.x1)/2,(r.y0+r.y1)/2});return QPoint(p.x,p.y);};
+ const auto target=point(chars[offset+2]);
+ check(!pane->dv()->get_link_in_pos(WindowPos(target)),"theorem text has no embedded PDF hyperlink");
+ auto start=point(chars[offset-10]),end=point(chars[offset+8]);
+ mouse(pane,QEvent::MouseButtonPress,start,Qt::NoModifier);
+ mouse(pane,QEvent::MouseMove,end,Qt::NoModifier);
+ mouse(pane,QEvent::MouseButtonRelease,end,Qt::NoModifier); settle();
+ check(!pane->dv()->selected_character_rects.empty(),"mouse selects the reference text");
+ check(!pane->opengl_widget->get_overview_page(),"selecting text does not open a preview");
+ mouse(pane,QEvent::MouseButtonPress,target,Qt::NoModifier,Qt::RightButton);
+ check(!pane->opengl_widget->get_overview_page(),"right press on selected text never opens an inferred preview");
+ mouse(pane,QEvent::MouseButtonRelease,target,Qt::NoModifier,Qt::RightButton); settle();
+ check(!pane->opengl_widget->get_overview_page(),"right release on selected text never opens an inferred preview");
+ pane->recent_clicks.clear();
+ const auto before=pane->dv()->get_offsets();
+ mouse(pane,QEvent::MouseButtonPress,target,Qt::NoModifier);
+ check(!pane->opengl_widget->get_overview_page(),"plain press on selected text never opens an inferred preview");
+ mouse(pane,QEvent::MouseButtonRelease,target,Qt::NoModifier); settle();
+ check(!pane->opengl_widget->get_overview_page(),"plain release on selected text never opens an inferred preview");
+ const auto after=pane->dv()->get_offsets(); check(before.x==after.x && before.y==after.y,"plain selection click does not navigate");
+ check(pane->overview_under_pos(WindowPos(target)),"explicit overview action still previews inferred references");
+ pane->set_overview_page({});
+}
 static void run(){try{
  // Replace external/navigation actions with an observable harmless macro.
  CONTROL_CLICK_COMMAND=SHIFT_CLICK_COMMAND=ALT_CLICK_COMMAND=L"set_status_string(modified-click)";
  auto owner=windows.front()->tab_owner();
- {QPdfWriter writer(QString::fromStdWString(owner->doc()->get_path()));writer.setResolution(72);writer.setPageSize(QPageSize(QSizeF(600,600),QPageSize::Point));writer.setPageMargins(QMarginsF());QPainter painter(&writer);painter.setFont(QFont("Helvetica",16));painter.drawText(70,140,"(a) Numbered selection example");painter.drawText(70,220,"Ordinary text selection example");}
- owner->reload(false);settle();test(owner);owner->toggle_split();settle();test(owner->split_pane_);
+ {QPdfWriter writer(QString::fromStdWString(owner->doc()->get_path()));writer.setResolution(72);writer.setPageSize(QPageSize(QSizeF(600,600),QPageSize::Point));writer.setPageMargins(QMarginsF());QPainter painter(&writer);painter.setFont(QFont("Helvetica",16));painter.drawText(70,140,"(a) Numbered selection example");painter.drawText(70,220,"Ordinary text selection example Theorem 1");writer.newPage();painter.drawText(70,140,"Theorem 1. A useful result.");}
+ owner->reload(false);settle();test(owner);test_plain_selection_click(owner);owner->toggle_split();settle();test(owner->split_pane_);test_plain_selection_click(owner->split_pane_);
  qInfo("PASS: numbered/plain mouse selection, modifiers changing mid-drag, Cmd C, stable view, genuine modified clicks, both panes");result=0;QCoreApplication::exit(0);
 }catch(const std::exception& e){qCritical("FAIL: %s",e.what());QCoreApplication::exit(1);}}
 static void schedule(){QTimer::singleShot(1200,qApp,run);}Q_COREAPP_STARTUP_FUNCTION(schedule)

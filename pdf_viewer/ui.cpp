@@ -3451,6 +3451,9 @@ bool FloatingTextPrompt::handle_note_escape() {
 bool FloatingTextPrompt::eventFilter(QObject* object, QEvent* event) {
     if (object == parentWidget() && event->type() == QEvent::Resize) update_geometry();
     if (!pane_) return false;
+    if (note_mode_ && isVisible() && event->type() == QEvent::KeyPress &&
+        (object == note_edit_ || object == note_command_ || object == this) &&
+        pane_->handle_note_scale_key(static_cast<QKeyEvent*>(event), true)) return true;
     if (object == note_command_) {
         if (event->type() == QEvent::ShortcutOverride) { event->accept(); return true; }
         if (event->type() != QEvent::KeyPress) return false;

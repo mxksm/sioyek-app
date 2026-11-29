@@ -7,6 +7,7 @@
 #include <QEventLoop>
 #include <QPointer>
 #include <QPdfWriter>
+#include <QSplitterHandle>
 #include <stdexcept>
 
 static QString test_directory;
@@ -231,11 +232,34 @@ static void test_divider_shortcuts(MainWidget* owner, Qt::Orientation orientatio
     for (int i=0;i<22;++i) shortcut(backward,resize_modifiers);
     check(owner->pdf_splitter_->sizes()[0]>=120,"resizing backward cannot hide the first PDF");
     shortcut(Qt::Key_Equal,control); settle();
-    auto same=[](const OpenedBookState& a,const OpenedBookState& b) {
-        return std::abs(a.zoom_level-b.zoom_level)<.001 && std::abs(a.offset_x-b.offset_x)<.01 && std::abs(a.offset_y-b.offset_y)<.01;
+    auto fits=[](MainWidget* pane) {
+        auto view = pane->main_document_view;
+        const int page_width = pane->doc()->get_page_width(view->get_center_page_number());
+        return std::abs(view->get_zoom_level() * page_width - pane->opengl_widget->width()) < 1 &&
+            std::abs(view->get_state().book_state.offset_x) < .01;
     };
-    check(same(first,owner->main_document_view->get_state().book_state) &&
-        same(second,owner->split_pane_->main_document_view->get_state().book_state),"keyboard resizing preserves both reading positions and zooms");
+    check(fits(owner) && fits(owner->split_pane_), "keyboard divider movement fits both PDF widths");
+    check(std::abs(first.offset_y-owner->main_document_view->get_state().book_state.offset_y)<.01 &&
+        std::abs(second.offset_y-owner->split_pane_->main_document_view->get_state().book_state.offset_y)<.01,
+        "keyboard divider movement preserves vertical reading positions");
+
+    // Exercise real handle mouse events, including the splitterMoved connection.
+    for (auto pane : {owner, owner->split_pane_.data()}) pane->main_document_view->set_zoom_level(1.73f, true);
+    auto handle = owner->pdf_splitter_->handle(1);
+    auto start = handle->rect().center();
+    auto global_start = handle->mapToGlobal(start);
+    const auto delta = orientation == Qt::Horizontal ? QPoint(70,0) : QPoint(0,70);
+    QMouseEvent press(QEvent::MouseButtonPress, QPointF(start), QPointF(global_start), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(handle, &press);
+    QMouseEvent move(QEvent::MouseMove, QPointF(start+delta), QPointF(global_start+delta), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(handle, &move);
+    QMouseEvent release(QEvent::MouseButtonRelease, QPointF(handle->mapFromGlobal(global_start+delta)), QPointF(global_start+delta), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(handle, &release); settle();
+    check(fraction() > .5, "mouse drag moves the divider");
+    check(fits(owner) && fits(owner->split_pane_), "mouse divider movement fits both PDF widths");
+    check(std::abs(first.offset_y-owner->main_document_view->get_state().book_state.offset_y)<.01 &&
+        std::abs(second.offset_y-owner->split_pane_->main_document_view->get_state().book_state.offset_y)<.01,
+        "mouse divider movement preserves vertical reading positions");
     check(owner->active_pane()==(focused?owner->split_pane_.data():owner),"resizing preserves focused pane");
 }
 

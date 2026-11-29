@@ -157,6 +157,20 @@ void MainWidget::swap_split_panes() {
     owner->invalidate_render(); other->invalidate_render();
 }
 
+void MainWidget::fit_split_panes_to_width() {
+    auto owner = tab_owner();
+    if (!owner->split_pane_ || !owner->pdf_splitter_) return;
+    for (auto pane : {owner, owner->split_pane_.data()}) {
+        if (!pane->doc()) continue;
+        // Use the resized widget geometry even if its next GL resize/paint has
+        // not run yet. Fitting width leaves the vertical reading offset alone.
+        pane->main_document_view->on_view_size_change(
+            pane->opengl_widget->width(), pane->opengl_widget->height());
+        pane->handle_fit_to_page_width(false);
+        pane->invalidate_render();
+    }
+}
+
 void MainWidget::adjust_split_divider(int steps, Qt::Orientation orientation) {
     auto owner = tab_owner();
     if (!owner->split_pane_ || !owner->pdf_splitter_) return;
@@ -178,7 +192,7 @@ void MainWidget::adjust_split_divider(int steps, Qt::Orientation orientation) {
     owner->remembered_split_fraction_[splitter->orientation() == Qt::Vertical] =
         double(actual[0]) / (actual[0] + actual[1]);
     owner->update_split_focus();
-    owner->invalidate_render(); owner->split_pane_->invalidate_render();
+    owner->fit_split_panes_to_width();
 }
 
 void MainWidget::toggle_split(Qt::Orientation orientation) {
@@ -301,6 +315,10 @@ void MainWidget::toggle_split(Qt::Orientation orientation) {
 
     takeCentralWidget();
     pdf_splitter_ = new QSplitter(orientation, this);
+    // QSplitter emits this for interactive handle moves, but not setSizes()
+    // during workspace/session restoration. Keep restored zooms untouched.
+    connect(pdf_splitter_, &QSplitter::splitterMoved, this,
+        [this](int, int) { fit_split_panes_to_width(); });
     pdf_splitter_->setChildrenCollapsible(false);
     pdf_splitter_->setHandleWidth(3);
     pdf_splitter_->addWidget(central_widget);

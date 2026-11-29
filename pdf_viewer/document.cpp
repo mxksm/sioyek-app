@@ -231,7 +231,7 @@ int Document::add_incomplete_bookmark(BookMark incomplete_bookmark){
 std::string Document::add_pending_bookmark(int index, const std::wstring& desc) {
     BookMark& bookmark = bookmarks[index];
     bookmark.description = desc;
-    bookmark.font_size = FREETEXT_BOOKMARK_FONT_SIZE;
+    if (bookmark.font_size <= 0) bookmark.font_size = FREETEXT_BOOKMARK_FONT_SIZE;
     bookmark.update_creation_time();
 
     if (!db_manager->insert_bookmark_freetext(get_checksum(), bookmark)) {
@@ -4334,14 +4334,21 @@ int Document::get_bookmark_index_at_pos(AbsoluteDocumentPos abspos) {
     return -1;
 }
 
+bool Document::update_bookmark_contents(int index, const BookMark& bookmark) {
+    if (index < 0 || index >= std::ssize(bookmarks) || bookmarks[index].uuid != bookmark.uuid) return false;
+    if (!db_manager->update_bookmark_contents(bookmark)) return false;
+    bookmarks[index] = bookmark;
+    bookmarks[index].update_modification_time();
+    is_annotations_dirty = true;
+    return true;
+}
+
 void Document::update_bookmark_text(int index, const std::wstring& new_text, float new_font_size) {
-    if ((index >= 0) && (index < std::ssize(bookmarks))) {
-        if (db_manager->update_bookmark_change_text(bookmarks[index].uuid, new_text, new_font_size)) {
-            bookmarks[index].description = new_text;
-            bookmarks[index].update_modification_time();
-            is_annotations_dirty = true;
-        }
-    }
+    if (index < 0 || index >= std::ssize(bookmarks)) return;
+    auto bookmark = bookmarks[index];
+    bookmark.description = new_text;
+    bookmark.font_size = new_font_size;
+    update_bookmark_contents(index, bookmark);
 }
 
 void Document::update_bookmark_position(int index, AbsoluteDocumentPos new_begin_position, AbsoluteDocumentPos new_end_position) {

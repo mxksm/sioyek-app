@@ -2574,6 +2574,7 @@ bool MainWidget::handle_command_types(std::unique_ptr<Command> new_command, int 
 }
 
 void MainWidget::key_event(bool released, QKeyEvent* kevent, bool is_auto_repeat) {
+    if (!released && !is_menu_focused() && handle_note_scale_key(kevent)) return;
 
     if (released && (!is_auto_repeat)) {
         set_last_performed_command({});
@@ -2853,7 +2854,7 @@ void MainWidget::handle_right_click(WindowPos click_pos, bool down, bool is_shif
                 return;
             }
 
-            if (overview_under_pos(click_pos)) {
+            if (overview_under_pos(click_pos, false)) {
                 return;
             }
 
@@ -3665,17 +3666,24 @@ void MainWidget::mousePressEvent(QMouseEvent* mevent) {
 
     // A selected text note can be picked up with a plain left drag. Drawing,
     // rectangle selection and modifier-click actions retain their priority.
-    if (!TOUCH_MODE && doc() && !is_rotated() && !rect_select_mode && !point_select_mode &&
-        !is_scratchpad_mode() && mevent->button() == Qt::LeftButton && mevent->modifiers() == Qt::NoModifier &&
-        !overview_under_pos(WindowPos(mevent->pos()))) {
+    if (!TOUCH_MODE && doc() && selected_bookmark_index >= 0 && !is_rotated() &&
+        mevent->button() == Qt::LeftButton && mevent->modifiers() == Qt::NoModifier &&
+        !rect_select_mode && !point_select_mode && !is_scratchpad_mode()) {
         const auto position = get_window_abspos(WindowPos(mevent->pos()));
         const int index = doc()->get_bookmark_index_at_pos(position);
-        if (index >= 0 && index == selected_bookmark_index) {
-            begin_bookmark_move(index, position);
-            bookmark_move_data->left_button = true;
-            is_selecting = is_dragging = false;
-            setCursor(Qt::SizeAllCursor);
-            return;
+        if (index == selected_bookmark_index) {
+            const auto normal = WindowPos(mevent->pos()).to_window_normalized(main_document_view);
+            OverviewSide border;
+            // Only hit-test an existing preview. overview_under_pos() is an
+            // action: it infers references from text and opens a new preview.
+            if (!opengl_widget->is_window_point_in_overview(normal) &&
+                !opengl_widget->is_window_point_in_overview_border(normal, &border)) {
+                begin_bookmark_move(index, position);
+                bookmark_move_data->left_button = true;
+                is_selecting = is_dragging = false;
+                setCursor(Qt::SizeAllCursor);
+                return;
+            }
         }
     }
 
@@ -4221,7 +4229,7 @@ void MainWidget::visual_mark_under_pos(WindowPos pos) {
 }
 
 
-bool MainWidget::overview_under_pos(WindowPos pos) {
+bool MainWidget::overview_under_pos(WindowPos pos, bool infer_text_reference) {
 
     std::optional<PdfLink> link;
     smart_view_candidates.clear();
@@ -4258,6 +4266,12 @@ bool MainWidget::overview_under_pos(WindowPos pos) {
             set_overview_link(link.value());
             return true;
         }
+    }
+
+    // Ordinary mouse clicks preview actual links only. Guessing destinations
+    // from selected/plain text belongs to the explicit overview command.
+    if (!infer_text_reference) {
+        return false;
     }
 
     DocumentPos docpos = main_document_view->window_to_document_pos(pos);
@@ -9892,6 +9906,32 @@ void MainWidget::handle_command_text_change(const QString& new_text) {
         pending_command_instance->on_text_change(new_text);
         validate_render();
     }
+}
+
+bool MainWidget::handle_note_scale_key(QKeyEvent* event, bool editing) {
+    if (!is_platform_meta_pressed(event) || is_platform_control_pressed(event) ||
+        event->modifiers().testFlag(Qt::AltModifier)) return false;
+    const bool increase = event->key() == Qt::Key_Plus || event->key() == Qt::Key_Equal;
+    if (!increase && event->key() != Qt::Key_Minus) return false;
+    if (!doc() || selected_bookmark_index < 0 || selected_bookmark_index >= std::ssize(doc()->get_bookmarks())) return false;
+    auto bookmark = doc()->get_bookmarks()[selected_bookmark_index];
+    if (!bookmark.is_freetext() || bookmark.is_box()) return false;
+    const float old_font = bookmark.font_size > 0 ? bookmark.font_size : FREETEXT_BOOKMARK_FONT_SIZE;
+    if (!std::isfinite(old_font) || old_font <= 0) return false;
+    const float new_font = std::clamp(old_font * (increase ? 1.1f : 1.0f / 1.1f), 1.0f, 512.0f);
+    const float factor = new_font / old_font;
+    bookmark.end_x = bookmark.begin_x + (bookmark.end_x - bookmark.begin_x) * factor;
+    bookmark.end_y = bookmark.begin_y + (bookmark.end_y - bookmark.begin_y) * factor;
+    bookmark.font_size = new_font;
+    if (editing) {
+        // Preview only: the note command commits on :wq or restores on :q.
+        doc()->get_bookmarks()[selected_bookmark_index] = bookmark;
+    } else if (doc()->update_bookmark_contents(selected_bookmark_index, bookmark)) {
+        doc()->persist_annotations();
+    }
+    for (auto window : windows) if (window->doc() == doc()) window->invalidate_render();
+    event->accept();
+    return true;
 }
 
 void MainWidget::update_selected_bookmark_font_size() {

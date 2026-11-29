@@ -3896,8 +3896,8 @@ class EditSelectedBookmarkCommand : public TextCommand {
 public:
     static inline const std::string cname = "edit_selected_bookmark";
     static inline const std::string hname = "Edit selected bookmark";
-    std::wstring initial_text;
-    float initial_font_size;
+    BookMark initial_bookmark;
+    std::wstring document_path;
     int index = -1;
 
     EditSelectedBookmarkCommand(MainWidget* w) : TextCommand(cname, w) {};
@@ -3917,8 +3917,8 @@ public:
     void pre_perform() override {
 
         if (widget->selected_bookmark_index > -1) {
-            initial_text = widget->doc()->get_bookmarks()[widget->selected_bookmark_index].description;
-            initial_font_size = widget->doc()->get_bookmarks()[widget->selected_bookmark_index].font_size;
+            initial_bookmark = widget->doc()->get_bookmarks()[widget->selected_bookmark_index];
+            document_path = widget->doc()->get_path();
             index = widget->selected_bookmark_index;
 
             if (TOUCH_MODE) {
@@ -3938,9 +3938,9 @@ public:
     }
 
     void on_cancel() override {
-        if (index > -1) {
-            widget->doc()->get_bookmarks()[index].description = initial_text;
-            widget->doc()->get_bookmarks()[index].font_size = initial_font_size;
+        if (index > -1 && widget->doc() && widget->doc()->get_path() == document_path) {
+            const int current = widget->doc()->get_bookmark_index_with_uuid(initial_bookmark.uuid);
+            if (current >= 0) widget->doc()->get_bookmarks()[current] = initial_bookmark;
         }
         TextCommand::on_cancel();
     }

@@ -1927,15 +1927,17 @@ bool DatabaseManager::update_highlight_type(const std::string& uuid, char new_ty
         });
 }
 
-bool DatabaseManager::update_bookmark_change_text(const std::string& uuid, const std::wstring& new_text, float new_font_size) {
+bool DatabaseManager::update_bookmark_contents(const BookMark& bookmark) {
     std::lock_guard<std::recursive_mutex> lock(db_mutex);
+    // Keep text, font and rectangle together, including when committing an edit.
     return generic_update_run_query("bookmarks",
+        {{"uuid", QString::fromStdString(bookmark.uuid)}},
         {
-            {"uuid", QString::fromStdString(uuid)},
-        },
-        {
-            {"desc", QString::fromStdWString(new_text)},
-            {"font_size", new_font_size},
+            {"desc", QString::fromStdWString(bookmark.description)},
+            {"font_size", bookmark.font_size},
+            {"offset_y", bookmark.y_offset_},
+            {"begin_x", bookmark.begin_x}, {"begin_y", bookmark.begin_y},
+            {"end_x", bookmark.end_x}, {"end_y", bookmark.end_y},
             {"modification_time", "CURRENT_TIMESTAMP"},
         });
 }

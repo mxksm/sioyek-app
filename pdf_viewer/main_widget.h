@@ -272,6 +272,7 @@ public:
     void toggle_split(Qt::Orientation orientation = Qt::Horizontal);
     // Move in 5% steps along the given axis; zero centers either split layout.
     void adjust_split_divider(int steps, Qt::Orientation orientation = Qt::Horizontal);
+    void fit_split_panes_to_width();
     bool linked_navigation_ = false;
     bool replaying_linked_navigation_ = false;
     void toggle_linked_navigation();
@@ -606,6 +607,7 @@ public:
     void handle_click(WindowPos pos);
 
     void update_selected_bookmark_font_size();
+    bool handle_note_scale_key(QKeyEvent* event, bool editing = false);
     //bool eventFilter(QObject* obj, QEvent* event) override;
     void set_command_textbox_text(const std::wstring& txt);
     void change_selected_highlight_type(char new_type);
@@ -632,7 +634,7 @@ public:
     void execute_command(std::wstring command, std::wstring text = L"", bool wait = false);
     //QString get_status_stylesheet();
     void smart_jump_under_pos(WindowPos pos);
-    bool overview_under_pos(WindowPos pos);
+    bool overview_under_pos(WindowPos pos, bool infer_text_reference = true);
     void visual_mark_under_pos(WindowPos pos);
     bool is_network_manager_running(bool* is_downloading = nullptr);
     void show_download_paper_menu(
