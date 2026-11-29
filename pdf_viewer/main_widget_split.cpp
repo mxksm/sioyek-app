@@ -154,7 +154,7 @@ void MainWidget::swap_split_panes() {
     owner->main_document_view->set_book_state(second.book_state);
     other->main_document_view->set_book_state(first.book_state);
     owner->focus_split_pane(focused_first ? 1 : 0);
-    owner->invalidate_render(); other->invalidate_render();
+    owner->fit_split_panes_to_width();
 }
 
 void MainWidget::fit_split_panes_to_width() {

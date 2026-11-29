@@ -106,7 +106,7 @@ These are the macOS bindings supplied by the
 | Cycle through recent tabs; release Ctrl to open the selection | Ctrl+Tab; add Shift to reverse |
 | Toggle side-by-side / top-and-bottom panes | Cmd+Backslash / Cmd+Shift+Backslash |
 | Focus the left / right pane | Ctrl+H / Ctrl+L |
-| Swap the two split panes, keeping focus on the same PDF | Cmd+Ctrl+H or Cmd+Ctrl+L |
+| Swap split panes, fit their widths, and keep focus on the same PDF | Cmd+Ctrl+H or Cmd+Ctrl+L |
 | Focus the top / bottom pane | Ctrl+K / Ctrl+J |
 | Move the divider left / right | Ctrl+Shift+H / Ctrl+Shift+L |
 | Move the divider up / down in a stacked split | Ctrl+Shift+K / Ctrl+Shift+J |

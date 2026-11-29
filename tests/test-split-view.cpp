@@ -345,6 +345,17 @@ static void test_split_reopen(MainWidget* owner, const std::wstring& a, const st
 
 static void test_swap_recent_tabs(MainWidget* owner, const std::wstring& a,
     const std::wstring& b, const std::wstring& c) {
+    // Dispatch to the logical active pane so desktop focus changes cannot
+    // interrupt these shortcut assertions while windows are reconfigured.
+    auto shortcut = [owner](int key, Qt::KeyboardModifiers modifiers) {
+        QString text = QChar(key + (modifiers.testFlag(Qt::ShiftModifier) ? 0 : 32));
+        QKeyEvent press(QEvent::KeyPress, key, modifiers, text);
+        owner->active_pane()->key_event(false, &press);
+        QKeyEvent release(QEvent::KeyRelease, key, modifiers, text);
+        owner->active_pane()->key_event(true, &release);
+        settle();
+    };
+    owner->input_handler->reload_config_files(default_keys_path, user_keys_paths);
     for (auto orientation : {Qt::Horizontal, Qt::Vertical}) {
         for (int focused : {0, 1}) {
             for (bool same_pdf : {false, true}) {
@@ -363,7 +374,21 @@ static void test_swap_recent_tabs(MainWidget* owner, const std::wstring& a,
                 const auto recent = owner->window_tabs.recent_paths();
                 check(recent.size() == 3 && recent[0] == active_path && recent[1] == c,
                     "third tab is the previous document before swapping");
+                owner->pdf_splitter_->setSizes({650,350}); settle();
+                owner->dv()->set_zoom_level(1.3f, true);
+                other->dv()->set_zoom_level(2.1f, true);
+                owner->dv()->goto_offset_within_page(0,140);
+                other->dv()->goto_offset_within_page(0,320);
+                const auto sizes = owner->pdf_splitter_->sizes();
+                auto fits = [](MainWidget* pane) {
+                    auto view = pane->dv();
+                    const int page_width = pane->doc()->get_page_width(view->get_center_page_number());
+                    return std::abs(view->get_zoom_level() * page_width - pane->opengl_widget->width()) < 1 &&
+                        std::abs(view->get_state().book_state.offset_x) < .01;
+                };
                 for (int repeat = 0; repeat < 3; ++repeat) {
+                    const auto first_y = owner->dv()->get_offsets().y;
+                    const auto second_y = other->dv()->get_offsets().y;
                     const auto first = owner->doc()->get_path();
                     const auto second = other->doc()->get_path();
                     shortcut(repeat % 2 ? Qt::Key_L : Qt::Key_H,
@@ -373,6 +398,11 @@ static void test_swap_recent_tabs(MainWidget* owner, const std::wstring& a,
                     check(owner->active_pane() != active && owner->active_pane()->doc()->get_path() == active_path,
                         "swap follows the active document to its new pane");
                     active = owner->active_pane();
+                    check(fits(owner) && fits(other), "swapped PDFs fit their destination pane widths");
+                    check(std::abs(owner->dv()->get_offsets().y - second_y) < .01 &&
+                        std::abs(other->dv()->get_offsets().y - first_y) < .01,
+                        "swap preserves each view's vertical reading position");
+                    check(owner->pdf_splitter_->sizes() == sizes, "swap preserves divider position");
                     check(owner->window_tabs.recent_paths() == recent,
                         "swapping panes preserves the entire recent-tab order");
                 }
