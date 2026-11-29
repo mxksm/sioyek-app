@@ -1,3 +1,4 @@
+#include "persistent_file.h"
 #include "config.h"
 #include "utils.h"
 #include <cassert>
@@ -5,7 +6,6 @@
 #include <qdir.h>
 #include <QFile>
 #include <QFileInfo>
-#include <QSaveFile>
 #include <QScopedValueRollback>
 #include <QRegularExpression>
 //#include <ui.h>
@@ -18,6 +18,7 @@ std::wstring STATUS_BADGE_POSITION = L"bottom_right";
 int STATUS_BADGE_VISIBILITY = 1;
 int TAB_BAR_VISIBILITY = 1;
 int NAVIGATION_SIDEBAR_VISIBILITY = 1;
+int NAVIGATION_HISTORY_SIZE = 5;
 int NAVIGATION_UI_DURATION = 900;
 int NAVIGATION_UI_FADE_DURATION = 140;
 bool STATUS_BAR_SHOW_CHAPTER = false;
@@ -1112,6 +1113,7 @@ ConfigManager::ConfigManager(const Path& default_path, const Path& auto_path, co
     add_string(L"tab_bar_position", &TAB_BAR_POSITION);
     add_int(L"status_badge_visibility", &STATUS_BADGE_VISIBILITY, IntExtras{0, 2});
     add_int(L"tab_bar_visibility", &TAB_BAR_VISIBILITY, IntExtras{0, 2});
+    add_int(L"navigation_history_size", &NAVIGATION_HISTORY_SIZE, IntExtras{0, 15});
     add_int(L"navigation_sidebar_visibility", &NAVIGATION_SIDEBAR_VISIBILITY, IntExtras{0, 2});
     add_int(L"navigation_ui_duration", &NAVIGATION_UI_DURATION, IntExtras{100, 10000});
     add_int(L"navigation_ui_fade_duration", &NAVIGATION_UI_FADE_DURATION, IntExtras{0, 500});
@@ -1757,25 +1759,7 @@ bool ConfigManager::save_local_preference(const QString& name, const QString& va
         error = "Add source ./prefs_local.config to prefs_user.config to save local preferences.";
         return false;
     }
-    QFile input(path);
-    QString contents;
-    if (input.exists()) {
-        if (!input.open(QIODevice::ReadOnly)) { error = input.errorString(); return false; }
-        contents = QString::fromUtf8(input.readAll());
-        input.close();
-    }
-    QStringList lines = contents.split('\n');
-    const QRegularExpression setting("^\\s*" + QRegularExpression::escape(name) + "(?:\\s|$)");
-    for (int i=lines.size()-1; i>=0; --i)
-        if (setting.match(lines[i]).hasMatch()) lines.removeAt(i);
-    contents = lines.join('\n');
-    if (!contents.isEmpty() && !contents.endsWith('\n')) contents += '\n';
-    const QByteArray data = (contents + name + " " + value + '\n').toUtf8();
-    QSaveFile output(path);
-    if (!output.open(QIODevice::WriteOnly) || output.write(data) != data.size() || !output.commit()) {
-        error = "Could not save local preferences: " + output.errorString(); return false;
-    }
-    return true;
+    return persistence::save_preference(path, name, value, error);
 }
 
 bool ConfigManager::select_theme(const QString& name, std::vector<std::string>& changed, QString& error, bool persist) {

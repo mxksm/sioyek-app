@@ -1,40 +1,40 @@
 #pragma once
-#include <functional>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QJsonParseError>
+#include "workspace_state.h"
 #include "blank_canvas.h"
+#include <functional>
+#include <QJsonDocument>
 
+namespace persistence {
+struct WorkspaceSummary {
+    QString name; // Empty denotes the automatic recovery entry.
+    int tabs = 0;
+    int panes = 0;
+};
+// Owns the on-disk catalog; callers never implement their own JSON mutations.
+class WorkspaceStore {
+    QString path_;
+public:
+    explicit WorkspaceStore(QString path) : path_(std::move(path)) {}
+    bool read(QJsonObject& catalog, QString& error) const;
+    bool list(std::vector<WorkspaceSummary>& entries, QString& error) const;
+    bool update(const std::function<bool(QJsonObject&, QString&)>& edit, QString& error) const;
+    bool save(const QString& name, const WorkspaceSnapshot& snapshot, QString& error) const;
+    std::optional<WorkspaceSnapshot> load(const QString& name, QString& restored_name, QString& error) const;
+    bool save_previous(const WorkspaceSnapshot& snapshot, const QString& name, QString& error) const;
+    bool save_reading(const QString& name, const WorkspaceSnapshot& live,
+        const std::optional<WorkspaceSnapshot>& baseline, QString& error) const;
+    bool remove(const QString& name, QString& error) const;
+    static bool valid_name(const QString& name, QString& error);
+};
+}
+
+// Resolve per-process paths at the application boundary, including isolated tests.
 inline QString workspace_store_path() {
     return QDir(QString::fromStdWString(standard_data_path.get_path())).filePath("workspaces.json");
 }
-inline bool read_workspace_store(QJsonObject& store, QString& error) {
-    QFile file(workspace_store_path());
-    if (!file.exists()) { store = {{"version", 1}, {"workspaces", QJsonObject()}}; return true; }
-    if (!file.open(QIODevice::ReadOnly)) { error = file.errorString(); return false; }
-    QJsonParseError parse;
-    auto json = QJsonDocument::fromJson(file.readAll(), &parse);
-    if (parse.error != QJsonParseError::NoError || !json.isObject() ||
-        json.object()["version"].toInt() != 1 || !json.object()["workspaces"].isObject()) {
-        error = "Cannot read workspaces.json: invalid or unsupported workspace data."; return false;
-    }
-    store = json.object(); return true;
-}
-inline bool update_workspace_store(const std::function<void(QJsonObject&)>& update, QString& error) {
-    const auto path = workspace_store_path();
-    if (!QDir().mkpath(QFileInfo(path).absolutePath())) { error = "Cannot create the workspace folder."; return false; }
-    QLockFile lock(path + ".lock");
-    if (!lock.tryLock(1000)) { error = "Workspaces are being saved by another instance. Try again."; return false; }
-    QJsonObject store;
-    if (!read_workspace_store(store, error)) return false;
-    const auto before = store;
-    update(store);
-    if (store == before) return true;
-    QSaveFile file(path);
-    const auto bytes = QJsonDocument(store).toJson();
-    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
-        error = "Cannot save workspaces: " + file.errorString(); return false;
-    }
-    return true;
+inline persistence::WorkspaceStore workspace_store() { return persistence::WorkspaceStore(workspace_store_path()); }
+// Raw catalog access remains useful for diagnostics and migration fixtures.
+inline bool read_workspace_store(QJsonObject& store, QString& error) { return workspace_store().read(store, error); }
+inline bool update_workspace_store(const std::function<void(QJsonObject&)>& edit, QString& error) {
+    return workspace_store().update([&](QJsonObject& store, QString&) { edit(store); return true; }, error);
 }

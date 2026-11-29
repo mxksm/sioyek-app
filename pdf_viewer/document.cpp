@@ -1,3 +1,4 @@
+#include "persistent_file.h"
 #include <iterator>
 #include <QPainterPath>
 #include "blank_canvas.h"
@@ -4191,11 +4192,11 @@ void Document::persist_annotations(bool force) {
 
     QJsonDocument json_document(book_object);
 
-    QFile output_file(QString::fromStdWString(get_annotations_file_path()));
-    output_file.open(QFile::WriteOnly);
-    output_file.write(json_document.toJson());
-    output_file.close();
-
+    QString error;
+    if (!persistence::write_file(QString::fromStdWString(get_annotations_file_path()), json_document.toJson(), error)) {
+        qWarning("Could not save annotations: %s", qPrintable(error));
+        return; // Keep dirty data for a retry; the previous save is intact.
+    }
     is_annotations_dirty = false;
 }
 
@@ -4240,11 +4241,10 @@ bool Document::persist_drawings(bool force) {
     QJsonDocument json_doc;
     json_doc.setObject(root_object);
 
-    QSaveFile json_file(QString::fromStdWString(drawing_file_path));
-    const auto bytes = json_doc.toJson();
-    if (!json_file.open(QIODevice::WriteOnly) || json_file.write(bytes) != bytes.size() || !json_file.commit()) {
+    QString error;
+    if (!persistence::write_file(QString::fromStdWString(drawing_file_path), json_doc.toJson(), error)) {
         // Preserve the previous save and keep dirty data available for a retry.
-        qWarning() << "Could not save drawings:" << json_file.fileName() << json_file.errorString();
+        qWarning("Could not save drawings: %s", qPrintable(error));
         return false;
     }
     is_drawings_dirty = false;

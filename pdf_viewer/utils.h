@@ -1,4 +1,5 @@
 #pragma once
+#include "session_store.h"
 #include <iterator>
 
 #include <fstream>
@@ -532,13 +533,6 @@ QString translate_key_mapping_to_macos(QString mapping);
 bool is_platform_meta_pressed(QKeyEvent* kevent);
 bool is_platform_control_pressed(QKeyEvent* kevent);
 std::vector<std::wstring> get_last_opened_file_name();
-struct WindowState {
-    std::string geometry_hex;
-    std::vector<std::wstring> tabs;
-    std::vector<std::wstring> recent_tabs;
-    QJsonObject layout;
-    int active_tab = 0;
-    int selected_tab() const { return active_tab >= 0 && active_tab < int(tabs.size()) ? active_tab : 0; }
-};
+
 std::vector<WindowState> get_last_saved_windows_states();
 bool stext_page_has_lines(fz_stext_page* page);

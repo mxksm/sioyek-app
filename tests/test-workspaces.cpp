@@ -39,6 +39,55 @@ static void key(int code, Qt::KeyboardModifiers mods = Qt::NoModifier, QString t
     if (QApplication::focusWidget()) QApplication::sendEvent(QApplication::focusWidget(),&release);
     settle();
 }
+static void test_save_recent_tabs(MainWidget* owner, const std::wstring& a, const std::wstring& b) {
+    const auto c = (directory + "/c.pdf").toStdWString();
+    write(QString::fromStdWString(c), blank_canvas_pdf(14));
+    if (owner->split_pane_) {
+        owner->toggle_split(owner->pdf_splitter_->orientation()); settle();
+    }
+    for (int layout : {0, 1, 2}) for (int focused : {0, 1}) {
+        if (!layout && focused) continue;
+        owner->window_tabs = {};
+        owner->remembered_split_view_.reset();
+        owner->open_document(b); owner->open_document(a);
+        if (layout) {
+            owner->toggle_split(layout == 1 ? Qt::Horizontal : Qt::Vertical); settle();
+            owner->split_pane_->open_document(focused ? a : b);
+            owner->open_document(focused ? b : a);
+            owner->focus_split_pane(focused); settle();
+        }
+        auto pane = owner->active_pane();
+        QString error;
+        check(pane->save_workspace("MRU save", error), "save initial A/B workspace");
+        pane->open_document(c); settle();
+        const auto recent = owner->window_tabs.recent_paths();
+        check(recent == std::vector<std::wstring>({c,a,b}), "C has A as its previous PDF");
+        key(Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier, "S");
+        check(pane->text_command_line_edit_container->isVisible(), "save shortcut opens name prompt");
+        check(owner->window_tabs.recent_paths() == recent, "opening save prompt preserves MRU");
+        check(pane->text_command_line_edit->text() == "MRU save", "save prompt defaults to same workspace name");
+        key(Qt::Key_Escape);
+        key(Qt::Key_Escape);
+        check(!pane->text_command_line_edit_container->isVisible(), "Escape cancels save prompt");
+        check(owner->active_pane() == pane && owner->window_tabs.recent_paths() == recent,
+            "canceling save prompt preserves pane and recent tabs");
+        key(Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier, "S");
+        key(Qt::Key_Return);
+        check(!pane->text_command_line_edit_container->isVisible(), "Enter updates existing workspace");
+        check(owner->active_pane() == pane && pane->doc()->get_path() == c, "workspace save preserves active PDF");
+        check(owner->window_tabs.recent_paths() == recent, "workspace save preserves recent-tab order");
+        pane->execute_macro_if_enabled(L"goto_recent_tab");
+        check(pane->doc()->get_path() == a, "a after workspace save returns to A, not companion B");
+        pane->execute_macro_if_enabled(L"goto_recent_tab");
+        check(pane->doc()->get_path() == c, "repeated a returns to C after workspace save");
+        check(owner->load_workspace("MRU save", error), "reload updated workspace"); settle();
+        check(owner->window_tabs.recent_paths() == recent, "saved workspace stores the original MRU order");
+        if (layout) owner->toggle_split(layout == 1 ? Qt::Horizontal : Qt::Vertical);
+        settle();
+    }
+    qInfo("PASS: workspace save prompt preserves recent tabs in single, side-by-side and stacked views");
+}
+
 static void run() {
     try {
         standard_data_path = Path(directory.toStdWString());
@@ -50,6 +99,10 @@ static void run() {
         const auto a = (directory + "/a.pdf").toStdWString(), b = (directory + "/b.pdf").toStdWString();
         write(QString::fromStdWString(a), blank_canvas_pdf(10));
         write(QString::fromStdWString(b), blank_canvas_pdf(12));
+        if (qEnvironmentVariableIsSet("SIOYEK_WORKSPACE_MRU_ONLY")) {
+            test_save_recent_tabs(owner, a, b);
+            result = 0; QCoreApplication::quit(); return;
+        }
         owner->open_document(a); set_view(owner,1.5,10,1200);
         owner->open_document(b); set_view(owner,1.2,20,1800);
         owner->toggle_split(); settle();
@@ -217,6 +270,7 @@ static void run() {
         check(owner->capture_workspace()==layout_before_delete && QFileInfo::exists(QString::fromStdWString(a)) &&
             QFileInfo::exists(QString::fromStdWString(b)),"deletion leaves open layout and PDF files untouched");
         qInfo("PASS: named workspace persistence, split state, independent tab views, scratch canvas, previous session, validation and Vim picker");
+        test_save_recent_tabs(owner, a, b);
         result=0; QCoreApplication::exit(0);
     } catch(const std::exception& e) { qCritical("FAIL: %s",e.what()); QCoreApplication::exit(1); }
 }

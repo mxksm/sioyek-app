@@ -7,7 +7,7 @@
 #include <QListWidget>
 #include <stdexcept>
 
-extern int NAVIGATION_UI_DURATION, NAVIGATION_UI_FADE_DURATION;
+extern int NAVIGATION_UI_DURATION, NAVIGATION_UI_FADE_DURATION, NAVIGATION_HISTORY_SIZE;
 static QString directory;
 static int result = 1;
 static void check(bool condition, const char* message) {
@@ -52,6 +52,8 @@ static void fixtures() {
 }
 static void test() {
     try {
+        check(NAVIGATION_HISTORY_SIZE == 5, "default history capacity is five");
+        NAVIGATION_HISTORY_SIZE = 15; // Exercise the original full-capacity regressions too.
         fixtures();
         NAVIGATION_UI_FADE_DURATION = 0;
         auto pane = windows.front();
@@ -135,19 +137,38 @@ static void test() {
         auto stops = pane->findChild<QListWidget*>("navigationHistoryStops");
         check(rail && rail->isVisible() && stops && stops->currentRow() == 4, "sidebar selects last save");
         check(rail->width() <= 50 && rail->geometry().right() < 70, "sidebar remains narrow");
-        pane->goto_navigation_history(0); pane->goto_navigation_history(2); settle();
+        // Duplicate saves still alternate their entries, even at an identical view.
+        key(pane, Qt::Key_A, control, "a");
+        check(pane->current_history_index == 3, "same-view saves select second newest");
+        key(pane, Qt::Key_A, control, "a");
+        check(pane->current_history_index == 4, "same-view saves return to newest");
+        go(pane, 6); run(pane, "save_navigation_state");
+        const auto newest = pane->history.back();
+        const auto second_newest = pane->history[pane->history.size() - 2];
+        go(pane, 7);
+        key(pane, Qt::Key_A, control, "a");
+        check(same(newest, pane->dv()->get_state()), "Ctrl A after saving and scrolling restores newest save first");
         for (int i = 0; i < 6; ++i) {
             key(pane, Qt::Key_A, control, "a");
-            check(same(pane->dv()->get_state(), i % 2 ? third : first), "Ctrl A alternates arbitrary saved stops");
+            check(same(pane->dv()->get_state(), i % 2 ? newest : second_newest), "Ctrl A alternates newest two saves without movement");
         }
+        run(pane, "zoom_in");
+        key(pane, Qt::Key_A, control, "a");
+        check(same(newest, pane->dv()->get_state()), "zooming away returns to newest before alternating");
+        pane->open_document(path(2)); settle();
+        key(pane, Qt::Key_A, control, "a");
+        check(same(newest, pane->dv()->get_state()), "changing PDF returns to newest save");
+        pane->goto_navigation_history(0); pane->goto_navigation_history(2); settle();
+        key(pane, Qt::Key_A, control, "a");
+        check(same(newest, pane->dv()->get_state()), "older sidebar selections do not replace newest comparison pair");
         const auto comparison = pane->navigation_history_json();
         pane->restore_navigation_history(comparison);
         pane->toggle_recent_history(); settle();
-        check(same(first, pane->dv()->get_state()), "comparison pair survives serialization");
-        pane->remove_navigation_point(pane->previous_navigation_point_id_);
+        check(same(second_newest, pane->dv()->get_state()), "newest comparison survives serialization");
+        pane->remove_navigation_point(newest.id);
         pane->toggle_recent_history(); settle();
-        check(pane->current_history_index >= 0, "deleted alternate falls back safely");
-        qInfo("PASS: sidebar and comparison pair");
+        check(pane->current_history_index >= 0, "deleted newest falls back safely");
+        qInfo("PASS: Ctrl A restores newest after movement, then alternates newest two saves");
 
         pane->toggle_split(); settle();
         auto other = pane->split_pane_.data(); check(other, "split exists");
@@ -227,6 +248,10 @@ static void test() {
         check(QFile::remove(QString::fromStdWString(path(1))), "remove fixture file");
         other->prev_state(); settle();
         check(other->current_history_index == 0 && other->doc()->get_path() == path(0), "missing PDFs skipped when traversing saves");
+        other->toggle_recent_history(); settle();
+        check(other->current_history_index == 2, "Ctrl A returns to newest available PDF");
+        other->toggle_recent_history(); settle();
+        check(other->current_history_index == 0, "Ctrl A skips missing second-newest PDF");
         auto available = other->navigation_history_json();
         other->restore_navigation_history(available);
         check(other->history.size() == 2, "workspace restore filters unavailable files");
@@ -248,6 +273,37 @@ static void test() {
         other->restore_navigation_history({}); other->toggle_recent_history(); other->prev_state(); other->next_state();
         check(other->history.empty(), "empty list navigation is harmless");
         qInfo("PASS: unavailable PDFs, sidebar visibility and empty navigation");
+        other->restore_navigation_history({});
+        for (int i = 0; i < 15; ++i) { go(other, i % 8); other->save_navigation_state(); }
+        const auto full = other->navigation_history_json();
+        const auto newest_id = other->history.back().id;
+        NAVIGATION_HISTORY_SIZE = 5;
+        other->on_config_file_changed(other->config_manager);
+        check(other->history.size() == 5 && other->current_history_index == 4 && other->history.back().id == newest_id,
+            "live limit reduction keeps newest stops and remaps selected stop");
+        other->restore_navigation_history(full);
+        check(other->history.size() == 5 && other->current_history_index == 4, "restore respects configured limit");
+        NAVIGATION_HISTORY_SIZE = 1;
+        other->on_config_file_changed(other->config_manager);
+        check(other->history.size() == 1 && other->current_history_index == 0, "one-stop capacity retains selection");
+        NAVIGATION_HISTORY_SIZE = 0;
+        other->on_config_file_changed(other->config_manager); settle();
+        const auto unchanged = other->dv()->get_state();
+        other->save_navigation_state(); other->prev_state(); other->next_state(); other->toggle_recent_history();
+        check(other->history.empty() && other->current_history_index == -1 && same(unchanged, other->dv()->get_state()),
+            "disabled history saves nothing and navigation has no effect");
+        check(!other_rail->isVisible(), "disabled history hides sidebar");
+        other->restore_navigation_history(full);
+        check(other->history.empty(), "disabled history is not restored");
+        NAVIGATION_HISTORY_SIZE = 100;
+        other->restore_navigation_history(full);
+        other->save_navigation_state();
+        check(other->history.size() == 15, "oversized configuration is capped at fifteen");
+        NAVIGATION_HISTORY_SIZE = -2;
+        other->update_navigation_sidebar();
+        check(other->history.empty(), "negative configuration disables history");
+        NAVIGATION_HISTORY_SIZE = 5;
+        qInfo("PASS: configurable history capacity, live shrinking, disabled mode and restore limits");
         result = 0; QCoreApplication::exit(0);
     } catch (const std::exception& error) {
         qCritical("FAIL: %s", error.what()); QCoreApplication::exit(1);

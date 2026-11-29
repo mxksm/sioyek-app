@@ -447,6 +447,8 @@ static void test_split() {
             if (path != a) left->close_tab(path);
         left->open_document(b); left->open_document(c); left->select_tab(0);
         left->resize(1000, 700); settle();
+        QApplication::setActiveWindow(left);
+        left->setFocus(); settle();
         if (qEnvironmentVariableIsSet("SIOYEK_SPLIT_SWAP_ONLY")) {
             test_swap_recent_tabs(left, a, b, c);
             test_result=0; QCoreApplication::quit(); return;

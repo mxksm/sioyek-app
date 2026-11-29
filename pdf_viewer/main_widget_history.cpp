@@ -16,22 +16,17 @@
 #include <cmath>
 
 extern int NAVIGATION_SIDEBAR_VISIBILITY;
+extern int NAVIGATION_HISTORY_SIZE;
 extern int NAVIGATION_UI_DURATION;
 
 namespace {
-constexpr int history_limit = 15;
+int history_limit() { return std::clamp(NAVIGATION_HISTORY_SIZE, 0, 15); }
 bool same_location(const DocumentViewState& a, const DocumentViewState& b) {
     return a.document_path == b.document_path &&
         std::abs(a.book_state.offset_x - b.book_state.offset_x) < 0.5f &&
         std::abs(a.book_state.offset_y - b.book_state.offset_y) < 0.5f &&
         std::abs(a.book_state.zoom_level - b.book_state.zoom_level) < 0.0001f &&
         a.book_state.presentation_page == b.book_state.presentation_page;
-}
-QString history_path(const std::wstring& path) {
-    if (is_blank_canvas(path)) return "@canvas";
-    QString result = QString::fromStdWString(path);
-    if (result.startsWith(QDir::homePath() + '/')) result.replace(0, QDir::homePath().size(), "~");
-    return result;
 }
 QString point_label(const MainWidget::NavigationPoint& point, int index) {
     const QString name = is_blank_canvas(point.document_path) ? "Canvas" :
@@ -138,6 +133,7 @@ MainWidget::NavigationPoint MainWidget::navigation_point() {
 }
 
 bool MainWidget::goto_navigation_history(int index) {
+    enforce_navigation_history_limit();
     if (index < 0 || index >= int(history.size())) return false;
     const auto target = history[index];
     const auto file = QString::fromStdWString(target.document_path);
@@ -169,8 +165,22 @@ bool MainWidget::goto_navigation_history(int index) {
     return opened;
 }
 
+void MainWidget::enforce_navigation_history_limit() {
+    const int removed = std::max(0, int(history.size()) - history_limit());
+    if (!removed) return;
+    history.erase(history.begin(), history.begin() + removed);
+    current_history_index = current_history_index >= removed ? current_history_index - removed : -1;
+    auto contains = [&](quint64 id) {
+        return std::any_of(history.begin(), history.end(), [id](const NavigationPoint& point) { return point.id == id; });
+    };
+    if (!contains(last_navigation_point_id_)) last_navigation_point_id_ = 0;
+    if (!contains(previous_navigation_point_id_)) previous_navigation_point_id_ = 0;
+    ++navigation_history_revision_;
+}
+
 void MainWidget::save_navigation_state() {
-    if (!doc()) return;
+    enforce_navigation_history_limit();
+    if (!doc() || history_limit() == 0) return;
     auto point = navigation_point();
     capture_navigation_snippet(point);
     previous_navigation_point_id_ = last_navigation_point_id_;
@@ -178,7 +188,7 @@ void MainWidget::save_navigation_state() {
     // Only an explicit save appends a stop. Visiting older stops never truncates
     // the list, and reading elsewhere never changes a saved location.
     history.push_back(std::move(point));
-    if (int(history.size()) > history_limit) history.erase(history.begin(), history.end() - history_limit);
+    enforce_navigation_history_limit();
     current_history_index = int(history.size()) - 1;
     last_navigation_point_id_ = history.back().id;
     ++navigation_history_revision_;
@@ -188,18 +198,29 @@ void MainWidget::save_navigation_state() {
 }
 
 void MainWidget::toggle_recent_history() {
-    if (history.size() == 1) { goto_navigation_history(0); return; }
-    for (int i = 0; i < int(history.size()); ++i) {
-        if (i != current_history_index && history[i].id == previous_navigation_point_id_ && goto_navigation_history(i)) return;
+    enforce_navigation_history_limit();
+    int newest = -1;
+    int second_newest = -1;
+    for (int i = int(history.size()) - 1; i >= 0; --i) {
+        const QFileInfo file(QString::fromStdWString(history[i].document_path));
+        if (!file.isFile() || !file.isReadable()) continue;
+        if (newest < 0) newest = i;
+        else { second_newest = i; break; }
     }
-    // Initial use (or a deleted/evicted alternate): choose the nearest preceding
-    // valid stop, then the next one if currently at the beginning.
-    const int previous = current_history_index < 0 ? int(history.size()) - 1 : current_history_index - 1;
-    for (int i = previous; i >= 0; --i) if (goto_navigation_history(i)) return;
-    for (int i = current_history_index + 1; i < int(history.size()); ++i) if (goto_navigation_history(i)) return;
+    if (newest < 0) return;
+
+    // A history selection survives ordinary reading, so its index alone cannot
+    // tell whether we are still at that stop. Return to the newest save after
+    // moving away; only alternate when the live view is already there.
+    const auto current = navigation_point();
+    const bool at_second = second_newest >= 0 && current_history_index == second_newest &&
+        same_location(current, history[second_newest]);
+    const bool at_newest = doc() && same_location(current, history[newest]);
+    goto_navigation_history(at_newest && !at_second && second_newest >= 0 ? second_newest : newest);
 }
 
 void MainWidget::prev_state() {
+    enforce_navigation_history_limit();
     if (history.size() == 1) { goto_navigation_history(0); return; }
     // If the reader has moved away, restore the selected saved stop first.
     // Keep the traversal cursor independent of scrolling and tab changes.
@@ -209,12 +230,14 @@ void MainWidget::prev_state() {
         if (goto_navigation_history(i)) break;
 }
 void MainWidget::next_state() {
+    enforce_navigation_history_limit();
     if (history.size() == 1) { goto_navigation_history(0); return; }
     if (current_history_index < 0) return;
     for (int i = current_history_index + 1; i < int(history.size()); ++i)
         if (goto_navigation_history(i)) break;
 }
 void MainWidget::update_navigation_sidebar() {
+    enforce_navigation_history_limit();
     if (!central_widget || !opengl_widget) return;
     if (!navigation_sidebar_ && !history.empty()) navigation_sidebar_ = new NavigationHistorySidebar(this);
     if (navigation_sidebar_) navigation_sidebar_->refresh(this);
@@ -271,6 +294,8 @@ void MainWidget::capture_navigation_snippet(NavigationPoint& point) {
 }
 
 void MainWidget::show_navigation_history() {
+    enforce_navigation_history_limit();
+    if (history_limit() == 0) { set_status_message(L"Saved history is disabled"); return; }
     // Reuse the shared Vim search and PDF preview without moving the reader
     // until Enter is pressed. The list is a snapshot, so row indices stay stable.
     const auto points = history;
@@ -318,10 +343,11 @@ QJsonObject MainWidget::navigation_history_json() {
     for (const auto& point : history) {
         if (point.id == previous_navigation_point_id_) alternate = entries.size();
         if (point.id == last_navigation_point_id_) last_visited = entries.size();
-        const auto& view = point.book_state;
-        QJsonObject item{{"path", history_path(point.document_path)}, {"zoom", view.zoom_level},
-            {"x", view.offset_x}, {"y", view.offset_y}, {"page", point.page}, {"text", point.snippet}};
-        if (view.presentation_page) item["presentation_page"] = *view.presentation_page;
+        auto item = persistence::view_to_json(point.book_state);
+        item["path"] = is_blank_canvas(point.document_path) ? "@canvas" :
+            persistence::store_path(point.document_path, QDir::homePath(), blank_canvas_path());
+        item["page"] = point.page;
+        item["text"] = point.snippet;
         entries.append(item);
     }
     return {{"entries", entries}, {"current", current_history_index}, {"alternate", alternate}, {"last_visited", last_visited}, {"sidebar_mode", navigation_sidebar_visibility_override_}};
@@ -336,18 +362,15 @@ void MainWidget::restore_navigation_history(const QJsonObject& value) {
         value.contains("sidebar") ? (value["sidebar"].toBool() ? 1 : 0) : -1;
     const auto entries = value["entries"].toArray();
     const int selected = value["current"].toInt(-1);
-    for (int i = std::max(0, int(entries.size()) - history_limit); i < entries.size(); ++i) {
+    for (int i = std::max(0, int(entries.size()) - history_limit()); i < entries.size(); ++i) {
         const auto item = entries[i].toObject();
-        QString path = item["path"].toString();
-        if (path == "@canvas") path = blank_canvas_path();
-        else if (path.startsWith("~/")) path.replace(0, 1, QDir::homePath());
-        const double zoom = item["zoom"].toDouble(-1), x = item["x"].toDouble(1e20), y = item["y"].toDouble(1e20);
-        if (!QFileInfo(path).isAbsolute() || !QFileInfo(path).isFile() || !std::isfinite(zoom) ||
-            !std::isfinite(x) || !std::isfinite(y) || zoom <= 0 || zoom > 10000 || std::abs(x) > 1e9 || std::abs(y) > 1e9) continue;
+        const auto path = persistence::restore_path(item["path"].toString(), QDir::homePath(), blank_canvas_path());
+        const QFileInfo file(QString::fromStdWString(path));
+        const auto view = persistence::view_from_json(item);
+        if (!file.isAbsolute() || !file.isFile() || !view) continue;
         NavigationPoint point;
-        point.document_path = get_canonical_path(path.toStdWString());
-        point.book_state = {float(zoom), float(x), float(y)};
-        if (item["presentation_page"].toInt(-1) >= 0) point.book_state.presentation_page = item["presentation_page"].toInt();
+        point.document_path = get_canonical_path(path);
+        point.book_state = *view;
         point.page = std::max(0, item["page"].toInt());
         point.snippet = item["text"].toString().left(180);
         point.id = next_navigation_point_id_++;

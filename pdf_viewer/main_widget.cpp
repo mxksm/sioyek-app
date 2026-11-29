@@ -1,3 +1,4 @@
+#include "recent_tab_switcher.h"
 #include <QCryptographicHash>
 #include <QGraphicsOpacityEffect>
 #include <QPropertyAnimation>
@@ -168,7 +169,6 @@ extern std::vector<Path> user_config_paths;
 extern std::vector<Path> user_keys_paths;
 extern Path database_file_path;
 extern Path tutorial_path;
-extern Path last_opened_file_address_path;
 extern Path auto_config_path;
 extern std::wstring ITEM_LIST_PREFIX;
 extern std::wstring SEARCH_URLS[26];
@@ -247,7 +247,6 @@ extern bool ALLOW_MAIN_VIEW_SCROLL_WHILE_IN_OVERVIEW;
 extern bool SAME_WIDTH;
 extern bool KEYBOARD_SELECT_INCLUSIVE;
 extern bool SHOW_COMMAND_HINTS;
-extern bool RESTORE_ALL_WINDOWS_ON_STARTUP;
 
 extern bool FREE_TOUCHPAD_MOVEMENT;
 extern bool SIMPLIFY_FREEHAND_DRAWINGS;
@@ -546,48 +545,7 @@ void set_navigation_overlay_visible(QWidget* widget, bool visible) {
     animation->start();
 }
 
-class RecentTabSwitcher : public QFrame {
-public:
-    QListWidget* list;
-    QLabel* detail;
-    explicit RecentTabSwitcher(QWidget* parent) : QFrame(parent) {
-        setObjectName("recentTabSwitcher");
-        setFocusPolicy(Qt::NoFocus);
-        setAttribute(Qt::WA_TransparentForMouseEvents);
-        QFont text_font = font();
-        text_font.setPointSize(12);
-        setFont(text_font);
-        auto layout = new QVBoxLayout(this);
-        layout->setContentsMargins(14, 12, 14, 12);
-        layout->setSpacing(8);
-        auto title = new QLabel("Recent tabs", this);
-        QFont title_font = text_font;
-        title_font.setBold(true);
-        title->setFont(title_font);
-        layout->addWidget(title);
-        list = new QListWidget(this);
-        list->setObjectName("recentTabList");
-        list->setFocusPolicy(Qt::NoFocus);
-        list->setFrameShape(QFrame::NoFrame);
-        list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
-        list->setTextElideMode(Qt::ElideMiddle);
-        list->setSelectionMode(QAbstractItemView::SingleSelection);
-        layout->addWidget(list, 1);
-        detail = new QLabel(this);
-        detail->setTextFormat(Qt::PlainText);
-        detail->setMinimumWidth(0);
-        layout->addWidget(detail);
-    }
-    int preferred_height(int rows) const {
-        // Size the list to its rows instead of stretching it into a fixed
-        // allowance for the header/footer, which leaves empty space below it.
-        const auto margins = layout()->contentsMargins();
-        return 2 * frameWidth() + margins.top() + margins.bottom()
-            + 2 * layout()->spacing() + layout()->itemAt(0)->sizeHint().height()
-            + detail->sizeHint().height() + rows * 36;
-    }
-};
+
 
 // A real child overlay: it reserves no row in the PDF's layout.
 class FloatingDocumentTabs final : public QTabBar {
@@ -762,6 +720,14 @@ bool MainWidget::consume_activation_mouse_event(QMouseEvent* event) {
 void MainWidget::mouseMoveEvent(QMouseEvent* mouse_event) {
     if (source_click_active_) return;
     if (consume_activation_mouse_event(mouse_event)) return;
+    if (bookmark_move_data && bookmark_move_data->left_button) {
+        // The gesture keeps ownership even if a drawing mode is toggled while
+        // the mouse is held; its release must still finish this note move.
+        handle_bookmark_move(get_window_abspos(WindowPos(mouse_event->pos())));
+        setCursor(Qt::SizeAllCursor);
+        validate_render();
+        return;
+    }
     if (lasso_enabled_ && doc() && !is_rotated()) {
         if (mouse_event->buttons() & Qt::LeftButton) ink_lasso_->move(laser_position(mouse_global_position(mouse_event)-QPointF(mapToGlobal(QPoint(0,0)))));
         return;
@@ -888,8 +854,10 @@ void MainWidget::mouseMoveEvent(QMouseEvent* mouse_event) {
 
 
     if (bookmark_move_data) {
-        handle_bookmark_move();
+        handle_bookmark_move(abs_mpos);
+        setCursor(Qt::SizeAllCursor);
         validate_render();
+        return;
     }
     if (portal_move_data) {
         handle_portal_move();
@@ -983,6 +951,10 @@ void MainWidget::mouseMoveEvent(QMouseEvent* mouse_event) {
         }
     }
 
+    if (doc() && !should_draw(false) && !rect_select_mode && !point_select_mode && selected_bookmark_index >= 0 &&
+        doc()->get_bookmark_index_at_pos(abs_mpos) == selected_bookmark_index)
+        setCursor(Qt::SizeAllCursor);
+
     if (should_drag()) {
         fvec2 diff_doc = (mpos - last_mouse_down_window_pos) / dv()->get_zoom_level();
         diff_doc[1] = -diff_doc[1]; // higher document y positions correspond to lower window positions
@@ -1044,48 +1016,7 @@ void MainWidget::update_text_selection(AbsoluteDocumentPos abs_mpos) {
     }
 }
 
-void MainWidget::persist(bool persist_drawings) {
-    if (split_owner_) { split_owner_->persist(persist_drawings); return; }
-    if (split_pane_) split_pane_->main_document_view->persist(persist_drawings);
-    main_document_view->persist(persist_drawings);
-    QString workspace_error;
-    if (!persist_workspace_reading_state(workspace_error))
-        qWarning("Could not save workspace reading state: %s", qPrintable(workspace_error));
 
-    if (RESTORE_ALL_WINDOWS_ON_STARTUP) {
-        std::ofstream last_path_file(last_opened_file_address_path.get_path_utf8());
-        for (auto window : windows) {
-            if (window->split_owner_) continue;
-            if (window != this && !window->persist_workspace_reading_state(workspace_error))
-                qWarning("Could not save workspace reading state: %s", qPrintable(workspace_error));
-            if (window->split_pane_) window->split_pane_->main_document_view->persist(persist_drawings);
-            if (window->main_document_view->get_document()) {
-                window->main_document_view->persist(persist_drawings);
-                QByteArray geom = window->saveGeometry();
-                std::string geom_hex = geom.toHex().constData();
-                last_path_file << "[window] " << geom_hex << "\n";
-                std::string tabs_str = utf8_encode(window->get_current_tabs_file_names());
-                last_path_file << tabs_str;
-                if (!tabs_str.empty() && tabs_str.back() != '\n') {
-                    last_path_file << "\n";
-                }
-            }
-        }
-        last_path_file.close();
-    }
-    else {
-        // write the address of the current document in a file so that the next time
-        // we launch the application, we open this document
-        if (main_document_view->get_document()) {
-            std::ofstream last_path_file(last_opened_file_address_path.get_path_utf8());
-
-            //std::string encoded_file_name_str = utf8_encode(main_document_view->get_document()->get_path());
-            std::string encoded_file_name_str = utf8_encode(get_current_tabs_file_names());
-            last_path_file << encoded_file_name_str.c_str() << std::endl;
-            last_path_file.close();
-        }
-    }
-}
 void MainWidget::closeEvent(QCloseEvent* /*close_event*/) {
     handle_close_event();
 }
@@ -2221,7 +2152,7 @@ void MainWidget::validate_ui() {
     is_ui_invalidated = false;
 }
 
-static Qt::Alignment status_badge_alignment() {
+Qt::Alignment MainWidget::status_badge_alignment() {
     if (STATUS_BADGE_POSITION == L"bottom_left") return Qt::AlignBottom | Qt::AlignLeft;
     if (STATUS_BADGE_POSITION == L"top_left") return Qt::AlignTop | Qt::AlignLeft;
     if (STATUS_BADGE_POSITION == L"top_right") return Qt::AlignTop | Qt::AlignRight;
@@ -2285,6 +2216,7 @@ void MainWidget::move_document_screens(int num_screens) {
 }
 
 void MainWidget::on_config_file_changed(ConfigManager* /*new_config*/) {
+    update_navigation_sidebar();
     refresh_titlebar();
 
     status_label->setStyleSheet(get_status_stylesheet());
@@ -3472,6 +3404,15 @@ void MainWidget::mouseReleaseEvent(QMouseEvent* mevent) {
         return;
     }
     if (consume_activation_mouse_event(mevent)) return;
+    if (bookmark_move_data && bookmark_move_data->left_button) {
+        if (mevent->button() == Qt::LeftButton) {
+            handle_bookmark_move(get_window_abspos(WindowPos(mevent->pos())));
+            handle_annotation_move_finish();
+            setCursor(Qt::ArrowCursor);
+            invalidate_render();
+        }
+        return;
+    }
     if (lasso_enabled_ && doc() && !is_rotated()) {
         if (mevent->button() == Qt::LeftButton) ink_lasso_->release(laser_position(mouse_global_position(mevent)-QPointF(mapToGlobal(QPoint(0,0)))));
         return;
@@ -3509,6 +3450,8 @@ void MainWidget::mouseReleaseEvent(QMouseEvent* mevent) {
     }
 
     if (handle_annotation_move_finish()) {
+        setCursor(Qt::ArrowCursor);
+        invalidate_render();
         return;
     }
 
@@ -3718,6 +3661,22 @@ void MainWidget::mousePressEvent(QMouseEvent* mevent) {
         handle_drawing_move(mouse_global_position(mevent) - QPointF(mapToGlobal(QPoint(0, 0))), -1.0f);
         invalidate_render();
         return;
+    }
+
+    // A selected text note can be picked up with a plain left drag. Drawing,
+    // rectangle selection and modifier-click actions retain their priority.
+    if (!TOUCH_MODE && doc() && !is_rotated() && !rect_select_mode && !point_select_mode &&
+        !is_scratchpad_mode() && mevent->button() == Qt::LeftButton && mevent->modifiers() == Qt::NoModifier &&
+        !overview_under_pos(WindowPos(mevent->pos()))) {
+        const auto position = get_window_abspos(WindowPos(mevent->pos()));
+        const int index = doc()->get_bookmark_index_at_pos(position);
+        if (index >= 0 && index == selected_bookmark_index) {
+            begin_bookmark_move(index, position);
+            bookmark_move_data->left_button = true;
+            is_selecting = is_dragging = false;
+            setCursor(Qt::SizeAllCursor);
+            return;
+        }
     }
 
     if (!TOUCH_MODE && mevent->button() == Qt::MouseButton::LeftButton) {
@@ -4971,6 +4930,13 @@ void MainWidget::open_document(const std::wstring& doc_path,
     bool load_prev_state,
     std::optional<OpenedBookState> prev_state,
     bool force_load_dimensions) {
+    // Finish an in-flight note move in its original document before switching.
+    if (bookmark_move_data) {
+        handle_bookmark_move_finish();
+        bookmark_move_data.reset();
+        is_selecting = is_dragging = false;
+    }
+    set_selected_bookmark_index(-1);
     finish_pdf_text_selection();
     remember_current_tab();
     opengl_widget->clear_all_selections();
@@ -5528,7 +5494,7 @@ void MainWidget::focusInEvent(QFocusEvent* ev) {
     const bool selecting_pane = reason == Qt::MouseFocusReason || reason == Qt::TabFocusReason ||
         reason == Qt::BacktabFocusReason || reason == Qt::ShortcutFocusReason;
     if (selecting_pane && doc() && !is_blank_canvas(doc()->get_path()))
-        owner->window_tabs.add(doc()->get_path());
+        owner->window_tabs.select(doc()->get_path(), owner->rearranging_panes_ ? WindowTabs<OpenedBookState>::Visit::Preserve : WindowTabs<OpenedBookState>::Visit::Record);
     owner->update_split_focus();
     owner->refresh_titlebar();
     int index = -1;
@@ -9778,21 +9744,7 @@ void MainWidget::handle_move_text_mark_up() {
     }
 }
 
-int MainWidget::get_current_tab_index(){
-    std::wstring current_document_path = L"";
 
-    if (doc()) {
-        current_document_path = doc()->get_path();
-    }
-
-    std::vector<std::wstring> loaded_document_paths_ = tab_owner()->window_tabs.paths();
-    auto loc = std::find(loaded_document_paths_.begin(), loaded_document_paths_.end(), current_document_path);
-    int index = -1;
-    if (loc != loaded_document_paths_.end()) {
-        index = loc - loaded_document_paths_.begin();
-    }
-    return index;
-}
 
 void MainWidget::goto_ith_next_tab(int i){
     int current_tab_index = get_current_tab_index();
@@ -10094,8 +10046,13 @@ TextToSpeechHandler* MainWidget::get_tts() {
 }
 
 void MainWidget::handle_bookmark_move_finish() {
-    BookMark& bm = doc()->get_bookmarks()[bookmark_move_data->index];
-    doc()->update_bookmark_position(bookmark_move_data->index, { bm.begin_x, bm.begin_y }, { bm.end_x, bm.end_y });
+    if (!bookmark_move_data || !bookmark_move_data->moved || !doc() ||
+        doc()->get_path() != bookmark_move_data->document_path) return;
+    const int index = doc()->get_bookmark_index_with_uuid(bookmark_move_data->uuid);
+    if (index < 0) return;
+    const auto& bm = doc()->get_bookmarks()[index];
+    doc()->update_bookmark_position(index, { bm.begin_x, bm.begin_y }, { bm.end_x, bm.end_y });
+    doc()->persist_annotations();
 }
 
 void MainWidget::handle_portal_move_finish() {
@@ -10105,13 +10062,21 @@ void MainWidget::handle_portal_move_finish() {
     }
 }
 
-void MainWidget::handle_bookmark_move() {
-    AbsoluteDocumentPos current_mouse_abspos = get_cursor_abspos();
+void MainWidget::handle_bookmark_move(std::optional<AbsoluteDocumentPos> position) {
+    if (!bookmark_move_data || !doc() || doc()->get_path() != bookmark_move_data->document_path) return;
+    const int index = doc()->get_bookmark_index_with_uuid(bookmark_move_data->uuid);
+    // Keep the gesture until release even if the note disappeared, so release
+    // cannot become a text selection or a link click underneath it.
+    if (index < 0) return;
+    const auto current_mouse_abspos = position.value_or(get_cursor_abspos());
 
     float diff_x = current_mouse_abspos.x - bookmark_move_data->initial_mouse_position.x;
     float diff_y = current_mouse_abspos.y - bookmark_move_data->initial_mouse_position.y;
 
-    BookMark& bookmark = doc()->get_bookmarks()[bookmark_move_data->index];
+    if (bookmark_move_data->left_button && !bookmark_move_data->moved &&
+        std::hypot(diff_x, diff_y) * dv()->get_zoom_level() < QApplication::startDragDistance()) return;
+    bookmark_move_data->moved = true;
+    BookMark& bookmark = doc()->get_bookmarks()[index];
 
     bookmark.begin_x = bookmark_move_data->initial_begin_position.x + diff_x;
     bookmark.begin_y = bookmark_move_data->initial_begin_position.y + diff_y;
@@ -10149,7 +10114,8 @@ bool MainWidget::is_middle_click_being_used() {
 
 void MainWidget::begin_bookmark_move(int index, AbsoluteDocumentPos begin_cursor_pos) {
     BookmarkMoveData move_data;
-    move_data.index = index;
+    move_data.uuid = doc()->get_bookmarks()[index].uuid;
+    move_data.document_path = doc()->get_path();
 
     move_data.initial_begin_position.x = doc()->get_bookmarks()[index].begin_x;
     move_data.initial_begin_position.y = doc()->get_bookmarks()[index].begin_y;
@@ -11378,100 +11344,6 @@ bool MainWidget::is_helper_visible() {
     return false;
 }
 
-MainWidget* MainWidget::active_pane() {
-    MainWidget* owner = tab_owner();
-    return owner->focused_pane_ ? owner->focused_pane_.data() : owner;
-}
-
-void MainWidget::finish_recent_tab_cycle(bool commit) {
-    auto owner = tab_owner();
-    const int index = owner->window_tabs.cycling_index();
-    const auto next = commit && index >= 0 ? owner->window_tabs.cycling_paths()[index] : L"";
-    auto pane = owner->active_pane();
-    // Dismiss before opening the chosen PDF; intermediate choices never enter
-    // document history or change either pane's view.
-    owner->window_tabs.finish_cycle();
-    owner->update_recent_tab_switcher();
-    if (!next.empty() && (!pane->doc() || pane->doc()->get_path() != next))
-        pane->handle_goto_tab(next);
-}
-
-void MainWidget::cycle_recent_tab(int direction) {
-    auto owner = tab_owner();
-    if (direction == 0) {
-        owner->finish_recent_tab_cycle(true);
-        return;
-    }
-    if (owner->window_tabs.cycling_index() < 0) {
-        // A quick tap should commit on release without flashing the overlay.
-        // Start once per held-Control cycle, not again for every Tab/refresh.
-        owner->recent_tab_switcher_ready_ = false;
-        if (!owner->recent_tab_switcher_timer_) {
-            owner->recent_tab_switcher_timer_ = new QTimer(owner);
-            owner->recent_tab_switcher_timer_->setSingleShot(true);
-            owner->recent_tab_switcher_timer_->setTimerType(Qt::PreciseTimer);
-            connect(owner->recent_tab_switcher_timer_, &QTimer::timeout, owner, [owner]() {
-                owner->recent_tab_switcher_ready_ = true;
-                owner->update_recent_tab_switcher();
-            });
-        }
-        owner->recent_tab_switcher_timer_->start(250);
-    }
-    auto pane = owner->active_pane();
-    const auto current = pane->doc() ? pane->doc()->get_path() : L"";
-    owner->window_tabs.cycle_recent(current, direction < 0);
-    owner->update_recent_tab_switcher();
-}
-
-void MainWidget::update_recent_tab_switcher() {
-    if (split_owner_) { split_owner_->update_recent_tab_switcher(); return; }
-    const auto& paths = window_tabs.cycling_paths();
-    if (paths.size() < 2) {
-        if (recent_tab_switcher_timer_) recent_tab_switcher_timer_->stop();
-        recent_tab_switcher_ready_ = false;
-        if (recent_tab_switcher_) recent_tab_switcher_->hide();
-        return;
-    }
-    if (!recent_tab_switcher_ready_) return;
-    if (!recent_tab_switcher_) recent_tab_switcher_ = new RecentTabSwitcher(this);
-    auto popup = recent_tab_switcher_;
-    auto list = popup->list;
-    // Only rebuild on a new cycle/order; intermediate previews leave the list
-    // fixed so the highlighted row moves through a predictable sequence.
-    bool changed = list->count() != int(paths.size());
-    for (int i = 0; !changed && i < list->count(); ++i)
-        changed = list->item(i)->data(Qt::UserRole).toString() != QString::fromStdWString(paths[i]);
-    if (changed) {
-        list->clear();
-        for (const auto& path : paths) {
-            const auto filename = QString::fromStdWString(path);
-            auto item = new QListWidgetItem(QString("%1: %2")
-                .arg(window_tabs.index(path) + 1).arg(QFileInfo(filename).completeBaseName()), list);
-            item->setData(Qt::UserRole, filename);
-            item->setSizeHint(QSize(0, 36));
-        }
-    }
-    // Use the same palette as the recent-files selector, including its separate
-    // selected text color. Refreshing the titlebar also applies live theme changes.
-    const QString style = QString(
-        "QFrame#recentTabSwitcher, QFrame#recentTabSwitcher QLabel, QListWidget#recentTabList { %1 border-radius: 0; }"
-        "QListWidget#recentTabList { outline: none; }"
-        "QListWidget#recentTabList::item { padding-left: 10px; border-radius: 0; }"
-        "QListWidget#recentTabList::item:selected { %2 }")
-        .arg(get_ui_stylesheet(true), get_selected_stylesheet(true));
-    if (popup->styleSheet() != style) popup->setStyleSheet(style);
-    const int popup_width = std::max(1, std::min(560, width() - 48));
-    const int selected = window_tabs.cycling_index();
-    list->setCurrentRow(selected);
-    popup->detail->setText(popup->detail->fontMetrics().elidedText(
-        PathPresentation().display(QString::fromStdWString(paths[selected])), Qt::ElideMiddle, std::max(1, popup_width - 30)));
-    popup->ensurePolished();
-    const int popup_height = std::max(1, std::min(popup->preferred_height(std::min(8, int(paths.size()))), height() - 48));
-    popup->setGeometry((width() - popup_width) / 2, (height() - popup_height) / 2, popup_width, popup_height);
-    popup->show();
-    popup->raise();
-    list->scrollToItem(list->currentItem(), QAbstractItemView::EnsureVisible);
-}
 
 bool MainWidget::eventFilter(QObject* object, QEvent* event) {
     // Capture this before Qt's Tab focus traversal, including when a selector or
@@ -11557,71 +11429,7 @@ bool MainWidget::eventFilter(QObject* object, QEvent* event) {
     return QWidget::eventFilter(object, event);
 }
 
-void MainWidget::update_split_focus() {
-    MainWidget* owner = tab_owner();
-    QString edge_color;
-    if (owner->split_pane_) {
-        MainWidget* active = owner->active_pane();
-        float background[3];
-        active->opengl_widget->get_background_color(background);
-        if (active->opengl_widget->get_current_color_mode() == PdfViewOpenGLWidget::ColorPalette::Dark) {
-            background[0] = background[1] = background[2] = fz_clamp((1.0f - DARK_MODE_CONTRAST) * 0.5f, 0.0f, 1.0f);
-        }
-        // The divider and focus marker share the tab bar separator's theme color.
-        const float foreground = 0.2126f * background[0] + 0.7152f * background[1]
-            + 0.0722f * background[2] < 0.5f ? 1.0f : 0.0f;
-        edge_color = QColor::fromRgbF(background[0] * 0.84f + foreground * 0.16f,
-            background[1] * 0.84f + foreground * 0.16f,
-            background[2] * 0.84f + foreground * 0.16f).name();
-        if (owner->pdf_splitter_) {
-            const QString style = QString("QSplitter::handle { background: %1; }").arg(edge_color);
-            if (owner->pdf_splitter_->styleSheet() != style) owner->pdf_splitter_->setStyleSheet(style);
-        }
-    }
-    for (MainWidget* pane : {owner, owner->split_pane_.data()}) {
-        if (!pane) continue;
-        const bool active = owner->split_pane_ && (owner->linked_navigation_ || owner->active_pane() == pane);
-        const QString badge_style = (active ? get_selected_stylesheet(true) : get_ui_stylesheet(true)) +
-            QString(" font-size: %1px; border: 0; border-radius: 0;").arg(STATUS_BAR_FONT_SIZE > 0 ? STATUS_BAR_FONT_SIZE : 12);
-        if (COMPACT_STATUS_BAR) {
-            if (pane->status_label->styleSheet()!=badge_style) pane->status_label->setStyleSheet(badge_style);
-            if (pane->status_label_left->styleSheet()!=badge_style) pane->status_label_left->setStyleSheet(badge_style);
-            if (pane->status_label_right->styleSheet()!=badge_style) pane->status_label_right->setStyleSheet(badge_style);
-        }
-        if (!owner->split_pane_) {
-            if (pane->pane_focus_indicator_) pane->pane_focus_indicator_->hide();
-            continue;
-        }
-        if (!pane->pane_focus_indicator_) {
-            pane->pane_focus_indicator_ = new QLabel(pane);
-            pane->pane_focus_indicator_->setAttribute(Qt::WA_TransparentForMouseEvents);
-        }
-        auto marker = static_cast<QLabel*>(pane->pane_focus_indicator_);
-        marker->setText(owner->linked_navigation_ ? "LINKED" : "ACTIVE");
-        marker->setFont(pane->status_label_left->font());
-        marker->setAlignment(Qt::AlignCenter);
-        marker->setStyleSheet(badge_style + " padding: 4px 8px; font-weight: bold;");
-        marker->resize(marker->sizeHint().width(),pane->status_label_left->sizeHint().height()+8);
-        const QRect area(pane->central_widget->mapTo(pane,QPoint()),pane->central_widget->size());
-        const auto alignment = status_badge_alignment();
-        QRect bounds(alignment.testFlag(Qt::AlignLeft) ? area.left()+8 : area.right()-marker->width()-7,
-            alignment.testFlag(Qt::AlignTop) ? area.top()+8 : area.bottom()-marker->height()-7,
-            marker->width(),marker->height());
-        auto tabs = owner->floating_tabs_;
-        if (tabs && tabs->isVisible()) {
-            const QRect tab_area(pane->mapFromGlobal(tabs->mapToGlobal(QPoint())),tabs->size());
-            if (bounds.intersects(tab_area)) {
-                if (alignment.testFlag(Qt::AlignTop)) bounds.moveTop(tab_area.bottom()+9);
-                else bounds.moveBottom(tab_area.top()-9);
-            }
-        }
-        marker->setGeometry(bounds);
-        // Automatic badges fade independently; keep the focus cue steady beside them.
-        marker->setVisible(active && (pane->status_visibility_mode()!=1 || !pane->status_label->isVisible()));
-        pane->update_status_geometry();
-        pane->pane_focus_indicator_->raise();
-    }
-}
+
 
 void MainWidget::stop_ink_lasso() {
     lasso_enabled_ = false;
@@ -11638,434 +11446,6 @@ void MainWidget::toggle_ink_lasso() {
     ink_lasso_->show();ink_lasso_->raise();update_drawing_cursor();
 }
 
-void MainWidget::mirror_navigation(Command* command) {
-    auto owner=tab_owner();
-    if(!owner->linked_navigation_ || !owner->split_pane_ || owner->replaying_linked_navigation_) return;
-    static const std::set<std::string> names={
-        "move_up", "move_down", "move_left", "move_right", "next_page", "previous_page",
-        "screen_up", "screen_down", "goto_beginning", "goto_end", "goto_top_of_page", "goto_bottom_of_page",
-        "zoom_in", "zoom_out", "center_page", "fit_to_page_width", "fit_to_page_height", "fit_to_page_smart",
-        "fit_to_page_width_smart", "fit_to_page_height_smart", "fit_to_page_width_ratio",
-        "rotate_clockwise", "rotate_counterclockwise"
-    };
-    if(!names.count(command->get_name())) return;
-    MainWidget* other=this==owner?owner->split_pane_.data():owner;
-    if(!other->doc()) return;
-    auto mirrored=command_manager->get_command_with_name(other,command->get_name());
-    if(!mirrored) return;
-    owner->replaying_linked_navigation_=true;
-    mirrored->set_num_repeats(command->get_num_repeats());
-    // Each primitive is mirrored, including navigation inside custom macros.
-    mirrored->run();
-    owner->replaying_linked_navigation_=false;
-}
-
-void MainWidget::toggle_linked_navigation() {
-    auto owner = tab_owner();
-    if (!owner->split_pane_) owner->toggle_split();
-    owner->linked_navigation_ = !owner->linked_navigation_;
-    owner->update_split_focus(); owner->invalidate_render();
-}
-
-void MainWidget::focus_split_pane(int side) {
-    MainWidget* owner = tab_owner();
-    if (!owner->split_pane_) return;
-    MainWidget* target = side == 0 ? owner : side == 1 ? owner->split_pane_.data()
-        : owner->active_pane() == owner ? owner->split_pane_.data() : owner;
-    MainWidget* previous = owner->active_pane();
-    previous->stop_temporary_eraser();
-    if (previous->is_drawing) previous->finish_drawing(previous->mapFromGlobal(QCursor::pos()));
-    ++owner->split_focus_generation_;
-    owner->focused_pane_ = target;
-    target->setFocus(Qt::ShortcutFocusReason);
-    if (target->doc() && !is_blank_canvas(target->doc()->get_path()))
-        owner->window_tabs.add(target->doc()->get_path());
-    owner->update_split_focus();
-    owner->refresh_titlebar();
-}
-
-void MainWidget::swap_split_panes() {
-    auto owner = tab_owner();
-    auto other = owner->split_pane_.data();
-    if (!other || !owner->doc() || !other->doc()) return;
-    const bool focused_first = owner->active_pane() == owner;
-    for (auto pane : {owner, other}) {
-        pane->stop_temporary_eraser();
-        if (pane->is_drawing) pane->finish_drawing(pane->mapFromGlobal(QCursor::pos()));
-        pane->remember_current_tab();
-    }
-    const auto recent = owner->window_tabs.recent_paths();
-    const auto companion_recent = other->window_tabs.recent_paths();
-    const auto first = owner->main_document_view->get_state();
-    const auto second = other->main_document_view->get_state();
-    owner->open_document(second);
-    other->open_document(first);
-    // Preserve independent views even when both panes contain the same PDF.
-    owner->main_document_view->set_book_state(second.book_state);
-    other->main_document_view->set_book_state(first.book_state);
-    owner->focus_split_pane(focused_first ? 1 : 0);
-    // Moving existing views is not a tab visit. Opening the documents and
-    // transferring focus promote both paths, so restore the order afterward.
-    owner->window_tabs.restore_recent(recent);
-    other->window_tabs.restore_recent(companion_recent);
-    owner->invalidate_render(); other->invalidate_render();
-}
-
-void MainWidget::adjust_split_divider(int steps, Qt::Orientation orientation) {
-    auto owner = tab_owner();
-    if (!owner->split_pane_ || !owner->pdf_splitter_) return;
-    auto splitter = owner->pdf_splitter_;
-    if (steps && splitter->orientation() != orientation) return;
-    const auto sizes = splitter->sizes();
-    if (sizes.size() != 2 || sizes[0] + sizes[1] <= 0) return;
-    const int total = sizes[0] + sizes[1];
-    const double fraction = steps ? double(sizes[0]) / total + 0.05 * std::clamp(steps, -20, 20) : 0.5;
-    const int first = qRound(total * std::clamp(fraction, 0.0, 1.0));
-    const auto left_view = owner->main_document_view->get_state().book_state;
-    const auto right_view = owner->split_pane_->main_document_view->get_state().book_state;
-    // QSplitter enforces each pane's minimum size. Resizing must not navigate
-    // either PDF or move keyboard focus away from the current pane.
-    splitter->setSizes({first, total - first});
-    owner->main_document_view->set_book_state(left_view);
-    owner->split_pane_->main_document_view->set_book_state(right_view);
-    const auto actual = splitter->sizes();
-    owner->remembered_split_fraction_[splitter->orientation() == Qt::Vertical] =
-        double(actual[0]) / (actual[0] + actual[1]);
-    owner->update_split_focus();
-    owner->invalidate_render(); owner->split_pane_->invalidate_render();
-}
-
-void MainWidget::toggle_split(Qt::Orientation orientation) {
-#ifndef SIOYEK_ANDROID
-    MainWidget* owner = tab_owner();
-    if (owner != this) { owner->toggle_split(orientation); return; }
-    const auto recent = window_tabs.recent_paths();
-    auto restore_recent = [&] {
-        // Creating/removing a viewport is not a visit to its companion tab.
-        // Keep the selected tab consistent even if Qt did not send FocusIn.
-        auto pane = active_pane();
-        if (pane->doc() && !is_blank_canvas(pane->doc()->get_path()))
-            window_tabs.add(pane->doc()->get_path());
-        window_tabs.restore_recent(recent);
-    };
-    auto remember_divider = [&] {
-        const auto sizes = pdf_splitter_->sizes();
-        if (sizes.size() == 2 && sizes[0] + sizes[1] > 0)
-            remembered_split_fraction_[pdf_splitter_->orientation() == Qt::Vertical] =
-                double(sizes[0]) / (sizes[0] + sizes[1]);
-    };
-    auto restore_divider = [&] {
-        const int extent = orientation == Qt::Horizontal ? pdf_splitter_->width() : pdf_splitter_->height();
-        const int available = std::max(0, extent - pdf_splitter_->handleWidth());
-        const int first = qRound(available * remembered_split_fraction_[orientation == Qt::Vertical]);
-        pdf_splitter_->setSizes({first, available - first});
-    };
-    if (split_pane_ && pdf_splitter_->orientation() != orientation) {
-        // Reorient the existing viewports, preserving tabs, ink, focus and positions.
-        const auto first = main_document_view->get_state().book_state;
-        const auto second = split_pane_->main_document_view->get_state().book_state;
-        remember_divider();
-        pdf_splitter_->setOrientation(orientation);
-        restore_divider();
-        main_document_view->set_book_state(first);
-        split_pane_->main_document_view->set_book_state(second);
-        update_split_focus();
-        invalidate_render(); split_pane_->invalidate_render();
-        return;
-    }
-    if (split_pane_) {
-        remember_divider();
-        QString workspace_error;
-        if (!persist_workspace_reading_state(workspace_error))
-            qWarning("Could not save workspace reading state: %s", qPrintable(workspace_error));
-        MainWidget* right = split_pane_;
-        remembered_split_focus_second_ = active_pane() == right;
-        MainWidget* companion = remembered_split_focus_second_ ? this : right;
-        remembered_split_view_.reset();
-        if (companion->doc() && window_tabs.index(companion->doc()->get_path()) >= 0)
-            remembered_split_view_ = companion->main_document_view->get_state();
-        right->remember_current_tab();
-        right->main_document_view->persist(true);
-        if (active_pane() == right && right->doc()) {
-            auto state = right->main_document_view->get_state();
-            remember_current_tab();
-            open_document(state.document_path);
-            main_document_view->set_book_state(state.book_state);
-        }
-        // Preserve tabs opened in either pane; only remove the extra viewport.
-        focused_pane_ = this;
-        right->hide();
-        right->validation_interval_timer->stop();
-        if (right->helper_opengl_widget_) {
-            delete right->helper_opengl_widget_;
-            right->helper_opengl_widget_ = nullptr;
-        }
-        right->remove_self_from_windows();
-        split_pane_.clear();
-        linked_navigation_ = false;
-        QSplitter* splitter = pdf_splitter_;
-        takeCentralWidget();
-        central_widget->setParent(this);
-        pdf_splitter_ = nullptr;
-        setCentralWidget(central_widget);
-        splitter->deleteLater();
-        central_widget->show();
-        // Reparenting raises the canvas above sibling overlays. Restore it
-        // beneath the menus/status UI, including selectors opened later.
-        central_widget->lower();
-        QResizeEvent paneResize(size(), size());
-        resizeEvent(&paneResize);
-        update_split_focus();
-        setFocus();
-        restore_recent();
-        refresh_titlebar();
-        invalidate_render();
-        return;
-    }
-    if (!doc()) return;
-    remember_current_tab();
-    auto state = main_document_view->get_state();
-    auto companion_state = state;
-    bool restoring_companion = false;
-    if (remembered_split_view_ && window_tabs.index(remembered_split_view_->document_path) >= 0 &&
-        QFileInfo(QString::fromStdWString(remembered_split_view_->document_path)).isFile()) {
-        companion_state = *remembered_split_view_;
-        restoring_companion = true;
-    }
-    const bool focus_second = !restoring_companion || remembered_split_focus_second_;
-    if (restoring_companion && focus_second) {
-        std::swap(state, companion_state);
-        open_document(state.document_path);
-    }
-    remembered_split_view_.reset();
-    auto right = new MainWidget(mupdf_context, db_manager, document_manager, config_manager,
-        command_manager, input_handler, checksummer, should_quit, pdf_renderer, this);
-    split_pane_ = right;
-    focused_pane_ = this;
-    right->status_visibility_override_ = status_visibility_override_;
-    right->should_show_status_label_ = should_show_status_label_;
-    right->status_label->setVisible(should_show_status_label_);
-    right->freehand_thickness = freehand_thickness;
-    right->current_freehand_type = current_freehand_type;
-    const auto mode = opengl_widget->get_current_color_mode();
-    if (mode == PdfViewOpenGLWidget::ColorPalette::Dark) right->set_dark_mode();
-    else if (mode == PdfViewOpenGLWidget::ColorPalette::Custom) right->set_custom_color_mode();
-    else right->set_light_mode();
-    right->open_document(companion_state.document_path);
-    right->main_document_view->set_book_state(companion_state.book_state);
-    windows.push_back(right);
-
-    takeCentralWidget();
-    pdf_splitter_ = new QSplitter(orientation, this);
-    pdf_splitter_->setChildrenCollapsible(false);
-    pdf_splitter_->setHandleWidth(3);
-    pdf_splitter_->addWidget(central_widget);
-    pdf_splitter_->addWidget(right);
-    central_widget->setMinimumWidth(120);
-    right->setMinimumWidth(120);
-    central_widget->setMinimumHeight(120);
-    right->setMinimumHeight(120);
-    setCentralWidget(pdf_splitter_);
-    pdf_splitter_->lower();
-    // The new central widget initially has placeholder geometry. Size it before
-    // restoring the ratio so Qt's minimum pane sizes do not clamp it to 50/50.
-    pdf_splitter_->setGeometry(contentsRect());
-    restore_divider();
-    right->show();
-    main_document_view->set_book_state(state.book_state);
-    right->main_document_view->set_book_state(companion_state.book_state);
-    status_label->raise();
-    text_command_line_edit_container->raise();
-    command_hints_label->raise();
-    update_split_focus();
-    focus_split_pane(focus_second ? 1 : 0);
-    restore_recent();
-    // Showing/reparenting the second QMainWindow can queue a focus event.
-    // Restore the intended focus once those layout events have completed.
-    if (restoring_companion) QTimer::singleShot(0, this,
-        [this, pane = QPointer<MainWidget>(right), focus_second, generation = split_focus_generation_] {
-            // A swap or explicit focus change may already have superseded this
-            // layout request. Never focus the old side or promote its PDF then.
-            if (!pane || split_pane_ != pane || generation != split_focus_generation_) return;
-            const auto current_recent = window_tabs.recent_paths();
-            focus_split_pane(focus_second ? 1 : 0);
-            window_tabs.restore_recent(current_recent);
-        });
-    invalidate_render();
-#endif
-}
-
-void MainWidget::open_blank_canvas() {
-    auto pane = tab_owner()->active_pane();
-    tab_owner()->finish_recent_tab_cycle(false);
-    if (pane->doc() && is_blank_canvas(pane->doc()->get_path())) return;
-    QString error;
-    if (!ensure_blank_canvas(error)) { show_error_message(error.toStdWString()); return; }
-    pane->handle_goto_tab(blank_canvas_path().toStdWString());
-    tab_owner()->persist(true);
-}
-
-void MainWidget::save_canvas_drawings() {
-    if (doc() && is_blank_canvas(doc()->get_path())) doc()->persist_drawings();
-}
-
-void MainWidget::remember_current_tab() {
-    if (ink_lasso_) ink_lasso_->clear();
-    if (laser_pointer_) laser_pointer_->clear();
-    if (is_drawing) finish_drawing(mapFromGlobal(QCursor::pos()));
-    if (brush_eraser_enabled || temporary_eraser_active) stop_brush_eraser();
-    if (doc()) window_tabs.save(doc()->get_path(), main_document_view->get_state().book_state);
-}
-
-void MainWidget::record_current_tab(bool restore_view) {
-    if (!doc()) return;
-    const auto path = doc()->get_path();
-    if (restore_view) {
-        auto state = window_tabs.state(path);
-        if (state) main_document_view->set_book_state(*state);
-    }
-    if (!is_blank_canvas(path)) {
-        window_tabs.add(path);
-        if (split_owner_) split_owner_->window_tabs.add(path);
-    }
-    refresh_titlebar();
-}
-
-void MainWidget::select_tab(int index) {
-    auto paths = tab_owner()->window_tabs.paths();
-    if (index < 0 || index >= int(paths.size())) return;
-    if (doc() && doc()->get_path() == paths[index]) return;
-    handle_goto_tab(paths[index]);
-}
-
-void MainWidget::move_current_tab(int direction) {
-    auto owner = tab_owner();
-    auto pane = owner->active_pane();
-    if (!pane->doc()) return;
-    owner->finish_recent_tab_cycle(false);
-    if (!owner->window_tabs.move(pane->doc()->get_path(), direction)) return;
-    owner->refresh_titlebar();
-    owner->persist(true);
-}
-
-void MainWidget::close_current_tab() {
-    // A failed open may already have fallen back to the canvas. Remove stale
-    // entries too, so closing cannot leave an unreachable tab behind.
-    const auto current = doc() ? doc()->get_path() : std::wstring();
-    const auto paths = tab_owner()->window_tabs.paths();
-    bool removed_current = false;
-    for (const auto& path : paths) {
-        if (!QFileInfo::exists(QString::fromStdWString(path))) {
-            removed_current |= path == current;
-            close_tab(path);
-        }
-    }
-    if (removed_current) return;
-    if (doc()) close_tab(doc()->get_path());
-    else open_blank_canvas();
-}
-
-void MainWidget::close_tab(const std::wstring& path) {
-    MainWidget* owner = tab_owner();
-    int index = owner->window_tabs.index(path);
-    if (index < 0) { persist(true); return; }
-    if (owner->window_tabs.paths().size() == 1) {
-        QString error;
-        if (!ensure_blank_canvas(error)) { show_error_message(error.toStdWString()); return; }
-    }
-    owner->finish_recent_tab_cycle(false);
-    QString workspace_error;
-    if (!owner->persist_workspace_reading_state(workspace_error))
-        qWarning("Could not save workspace reading state: %s", qPrintable(workspace_error));
-    ClosedTab closed{path, owner->window_tabs.state(path), index};
-    if (owner->remembered_split_view_ && owner->remembered_split_view_->document_path == path)
-        owner->remembered_split_view_.reset();
-    bool captured_live_state = false;
-    std::vector<MainWidget*> panes = {owner};
-    if (owner->split_pane_) panes.push_back(owner->split_pane_);
-    for (auto pane : panes) {
-        if (pane->doc() && pane->doc()->get_path() == path) {
-            if (!captured_live_state || pane == owner->active_pane())
-                closed.state = pane->main_document_view->get_state().book_state;
-            captured_live_state = true;
-            pane->remember_current_tab();
-            pane->main_document_view->persist(true);
-        }
-        pane->window_tabs.remove(path);
-    }
-    if (owner->closed_tabs_.size() >= 100) owner->closed_tabs_.erase(owner->closed_tabs_.begin());
-    owner->closed_tabs_.push_back(std::move(closed));
-    auto paths = owner->window_tabs.paths();
-    const auto next = paths.empty() ? blank_canvas_path().toStdWString() : paths[std::max(0, owner->window_tabs.active())];
-    for (auto pane : panes)
-        if (pane->doc() && pane->doc()->get_path() == path) pane->open_document(next);
-    owner->refresh_titlebar();
-    owner->persist(true);
-}
-
-void MainWidget::reopen_closed_tab() {
-    auto owner = tab_owner();
-    auto pane = owner->active_pane();
-    owner->finish_recent_tab_cycle(false);
-    while (!owner->closed_tabs_.empty()) {
-        const auto closed = owner->closed_tabs_.back();
-        owner->closed_tabs_.pop_back();
-        if (!QFileInfo(QString::fromStdWString(closed.path)).isFile()) continue;
-        // A manually reopened PDF is already a tab: select it without duplicating
-        // it or replacing its more recent reading position.
-        if (owner->window_tabs.index(closed.path) >= 0) {
-            pane->handle_goto_tab(closed.path);
-        } else {
-            pane->open_document(closed.path, nullptr, true, closed.state);
-            if (!pane->doc() || pane->doc()->get_path() != closed.path) continue;
-            while (owner->window_tabs.index(closed.path) > closed.index)
-                owner->window_tabs.move(closed.path, -1);
-        }
-        owner->refresh_titlebar();
-        pane->invalidate_render();
-        owner->persist(true);
-        return;
-    }
-}
-
-std::wstring MainWidget::get_current_tabs_file_names() {
-    // Store selection separately so opening a session never renumbers its tabs.
-    auto paths = window_tabs.paths();
-    int active = active_pane()->get_current_tab_index();
-    if (active_pane()->doc() && is_blank_canvas(active_pane()->doc()->get_path())) {
-        // Session-only entry: restore the canvas without making it a numbered tab.
-        active = int(paths.size());
-        paths.push_back(active_pane()->doc()->get_path());
-    }
-    std::wstring res = L"[active] " + std::to_wstring(std::max(0, active));
-    for (const auto& path : window_tabs.recent_paths()) res += L"\n[recent] " + path;
-    for (const auto& path : paths) res += L"\n" + path;
-    // Reuse workspace serialization so both panes retain their saved locations,
-    // traversal/comparison state and visibility when the application restarts.
-    // Periodic saves must not cancel an in-progress Ctrl+Tab selection.
-    auto layout = capture_workspace(false);
-    layout["workspace_name"] = workspace_name_;
-    res += L"\n[layout] " + QString::fromUtf8(QJsonDocument(layout).toJson(QJsonDocument::Compact)).toStdWString();
-    return res;
-}
-
-void MainWidget::open_tabs(const std::vector<std::wstring>& tabs) {
-    for (const auto& tab : tabs) {
-        auto path = get_canonical_path(tab);
-        if (!path.empty() && !is_blank_canvas(path)) window_tabs.add(path, false);
-    }
-    refresh_titlebar();
-}
-
-void MainWidget::handle_goto_tab(const std::wstring& path) {
-    if (!is_blank_canvas(path) && !QFileInfo::exists(QString::fromStdWString(path)) &&
-        tab_owner()->window_tabs.index(path) >= 0) {
-        close_tab(path);
-        set_status_message(L"Removed tab: PDF no longer exists");
-        return;
-    }
-    open_document(path);
-}
 
 void MainWidget::confirm_move_to_trash() {
     if (!doc()) return;
@@ -12425,12 +11805,13 @@ DocumentView* MainWidget::helper_document_view(){
 }
 
 void MainWidget::hide_command_line_edit(){
+    // Return focus before hiding the editor to avoid Qt visiting another pane.
+    setFocus();
     text_command_line_edit->setText("");
     text_command_line_edit_container->hide();
     hide_command_hints();
     text_suggestion_index = 0;
     pending_command_instance = {};
-    setFocus();
 }
 
 void MainWidget::deselect_document_indices(){

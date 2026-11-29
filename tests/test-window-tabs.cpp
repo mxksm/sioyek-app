@@ -8,6 +8,15 @@ int main() {
     assert((restored.recent_paths() == std::vector<std::wstring>{L"b", L"c", L"a"}));
     assert(restored.cycle_recent(L"b", false) == L"c");
     restored.finish_cycle();
+    const auto restored_recent = restored.recent_paths();
+    restored.select(L"a", WindowTabs<int>::Visit::Preserve);
+    assert(restored.active() == 0 && restored.recent_paths() == restored_recent);
+    restored.select(L"b", WindowTabs<int>::Visit::Preserve);
+    assert(restored.active() == 1 && restored.recent_paths() == restored_recent);
+    restored.select(L"new", WindowTabs<int>::Visit::Preserve);
+    assert(restored.active() == 3 && restored.recent_paths().front() == restored_recent.front());
+    restored.select(L"a");
+    assert(restored.recent_paths().front() == L"a");
     WindowTabs<int> first, second;
     first.add(L"a.pdf"); first.add(L"b.pdf"); first.add(L"c.pdf");
     first.save(L"b.pdf", 123);

@@ -3428,7 +3428,11 @@ void FloatingTextPrompt::cancel() {
 void FloatingTextPrompt::save() {
     if (!pane_) return;
     const auto value = note_mode_ ? note_edit_->toPlainText() : edit->text();
-    hide(); pane_->setFocus(); pane_->handle_pending_text_command(value.toStdWString());
+    // Hiding a focused editor first lets Qt traverse to the other split pane,
+    // incorrectly promoting that PDF in the recent-tab order.
+    pane_->setFocus();
+    hide();
+    pane_->handle_pending_text_command(value.toStdWString());
 }
 void FloatingTextPrompt::request_close() {
     if (!note_mode_) { cancel(); return; }
@@ -3508,8 +3512,7 @@ bool FloatingTextPrompt::eventFilter(QObject* object, QEvent* event) {
         request_close(); return true;
     }
     if (!note_mode_ && (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter)) {
-        const auto value = edit->text().toStdWString();
-        hide(); pane_->setFocus(); pane_->handle_pending_text_command(value);
+        save();
         return true;
     }
     if (note_mode_) {

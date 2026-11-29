@@ -28,6 +28,7 @@ class NavigationHistorySidebar;
 
 #include "book.h"
 #include "window_tabs.h"
+#include "workspace_state.h"
 #include "input.h"
 #include "path.h"
 
@@ -106,7 +107,10 @@ struct TextUnderPointerInfo{
 };
 
 struct BookmarkMoveData {
-    int index;
+    std::string uuid;
+    std::wstring document_path;
+    bool left_button = false;
+    bool moved = false;
     AbsoluteDocumentPos initial_begin_position;
     AbsoluteDocumentPos initial_end_position;
     AbsoluteDocumentPos initial_mouse_position;
@@ -235,10 +239,15 @@ public:
     std::vector<ClosedTab> closed_tabs_;
     void reopen_closed_tab();
     QString workspace_name_;
-    QJsonObject workspace_reading_baseline_;
+    std::optional<persistence::WorkspaceSnapshot> workspace_reading_baseline_;
     bool workspace_restoring_ = false;
+    // Geometry/reparenting operations select views without recording navigation.
+    bool rearranging_panes_ = false;
     bool persist_workspace_reading_state(QString& error);
     QJsonObject capture_workspace(bool prepare_snapshot = true);
+    persistence::WorkspaceSnapshot workspace_snapshot();
+    void prepare_workspace_snapshot();
+    bool apply_workspace_snapshot(const persistence::WorkspaceSnapshot& snapshot, QString& error, bool persist_session = true);
     void restore_session_layout(const QJsonObject& layout);
     bool save_workspace(QString name, QString& error);
     bool apply_workspace(const QJsonObject& snapshot, QString& error, bool persist_session = true);
@@ -298,6 +307,7 @@ public:
     quint64 previous_navigation_point_id_ = 0;
     quint64 last_navigation_point_id_ = 0;
     void save_navigation_state();
+    void enforce_navigation_history_limit();
     void toggle_recent_history();
     int navigation_sidebar_visibility_override_ = -1;
     QTimer* navigation_sidebar_reveal_timer_ = nullptr;
@@ -453,6 +463,7 @@ public:
     int tabs_visibility_override_ = -1;
     int status_visibility_mode() const;
     int tabs_visibility_mode() const;
+    static Qt::Alignment status_badge_alignment();
     void reveal_navigation_ui(bool tabs = false);
     QTimer* status_reveal_timer_ = nullptr;
     QTimer* tabs_reveal_timer_ = nullptr;
@@ -1023,7 +1034,7 @@ public:
     void handle_command_text_change(const QString& new_text);
     TextToSpeechHandler* get_tts();
     void handle_bookmark_move_finish();
-    void handle_bookmark_move();
+    void handle_bookmark_move(std::optional<AbsoluteDocumentPos> position = {});
     void handle_portal_move();
     void handle_portal_move_finish();
     bool is_middle_click_being_used();
@@ -1120,6 +1131,7 @@ public:
     void show_touch_settings_menu();
     void free_document(Document* doc);
     bool is_helper_visible();
+    WindowState session_snapshot();
     std::wstring get_current_tabs_file_names();
     void open_tabs(const std::vector<std::wstring>& tabs);
     void handle_goto_tab(const std::wstring& path);

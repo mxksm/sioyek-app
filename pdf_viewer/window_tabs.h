@@ -17,6 +17,7 @@ template<class State> class WindowTabs {
         recent.insert(recent.begin(), path);
     }
 public:
+    enum class Visit { Record, Preserve };
     const std::vector<std::wstring>& cycling_paths() const { return cycle_order; }
     int cycling_index() const { return cycle_order.empty() ? -1 : cycle_index; }
     void finish_cycle() {
@@ -70,6 +71,15 @@ public:
             selected = i;
             if (cycle_order.empty()) promote(path);
         }
+    }
+    // Layout restoration can select an existing tab without inventing a visit.
+    // This is deliberately separate from add(path, false), which only registers
+    // membership and leaves the current selection untouched.
+    void select(const std::wstring& path, Visit visit = Visit::Record) {
+        if (visit == Visit::Record) { add(path); return; }
+        add(path, false);
+        const int i = index(path);
+        if (i >= 0) selected = i;
     }
     void save(const std::wstring& path, const State& state) {
         int i = index(path);

@@ -93,8 +93,12 @@ HEADERS += pdf_viewer/qt_compat.h \
            pdf_viewer/pdf_text_cursor.h \
            pdf_viewer/laser_trail.h \
            pdf_viewer/window_tabs.h \
+           pdf_viewer/recent_tab_switcher.h \
            pdf_viewer/blank_canvas.h \
            pdf_viewer/workspace_store.h \
+           pdf_viewer/workspace_state.h \
+           pdf_viewer/session_store.h \
+           pdf_viewer/persistent_file.h \
            pdf_viewer/pdf_renderer.h \
            pdf_viewer/pdf_view_opengl_widget.h \
            pdf_viewer/checksum.h \
@@ -126,6 +130,13 @@ SOURCES += pdf_viewer/book.cpp \
            pdf_viewer/main.cpp \
            pdf_viewer/main_widget.cpp \
            pdf_viewer/main_widget_workspaces.cpp \
+           pdf_viewer/main_widget_session.cpp \
+           pdf_viewer/main_widget_tabs.cpp \
+           pdf_viewer/main_widget_split.cpp \
+           pdf_viewer/workspace_store.cpp \
+           pdf_viewer/workspace_state.cpp \
+           pdf_viewer/session_store.cpp \
+           pdf_viewer/persistent_file.cpp \
            pdf_viewer/main_widget_history.cpp \
            pdf_viewer/pdf_renderer.cpp \
            pdf_viewer/pdf_view_opengl_widget.cpp \

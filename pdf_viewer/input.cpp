@@ -2646,7 +2646,7 @@ public:
 class ToggleRecentHistoryCommand : public Command {
 public:
     static inline const std::string cname = "toggle_recent_history";
-    static inline const std::string hname = "Alternate between the last two visited saved locations";
+    static inline const std::string hname = "Return to the newest saved location or alternate with the second newest";
     ToggleRecentHistoryCommand(MainWidget* w) : Command(cname, w) {}
     void perform() override { widget->toggle_recent_history(); }
     bool requires_document() override { return false; }

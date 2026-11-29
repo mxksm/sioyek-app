@@ -304,8 +304,9 @@ A narrow numbered sidebar appears at the left edge after the first save. Click
 another number to jump there, or hover to see its file, page and text excerpt.
 It overlays the edge without changing PDF size or zoom.
 
-- **Ctrl+A** (`toggle_recent_history`): alternate between the last two visited
-  saved locations, including nonadjacent stops chosen from the sidebar or picker.
+- **Ctrl+A** (`toggle_recent_history`): return to the newest saved location after moving
+  away. Press again without moving to go to the second-newest save; subsequent
+  presses alternate between those two. Unavailable PDFs are skipped.
 - **Space H H** (`toggle_navigation_sidebar`): cycle visible → hidden → automatic.
   Automatic mode reveals the rail when saving or visiting stops, then fades;
   hovering keeps it visible. `navigation_sidebar_visibility` sets the default
@@ -316,13 +317,17 @@ It overlays the edge without changing PDF size or zoom.
   reading view unchanged; Enter jumps and Escape dismisses it. **Cmd+Backspace**
   deletes the selected stop, including in filtered results, without moving the PDF.
 
-Each split pane has its own list, limited to 15 stops (oldest removed first).
+Each split pane has its own list. Set `navigation_history_size` in
+`prefs_local.config` to choose its limit: **5 by default**, up to **15**;
+**0 clears and disables saved history**. Reducing the limit keeps the newest
+stops (oldest removed first). The limit also applies when restoring a session
+or workspace.
 Named workspaces and the automatic quit/reopen session save both lists, the
-comparison pair, the selected stops, and each sidebar's visibility. Reopening
+selected stops, and each sidebar's visibility. Reopening
 Sioyek without a file restores the latest session, including split panes; it
 does not require saving a named workspace again. Text excerpts are captured when saving; page images
-are loaded only when expanding. Existing saved workspace history is retained
-as fixed locations; no further entries are added automatically.
+are loaded only when expanding. Restored stops remain fixed locations within
+the configured limit; no further entries are added automatically.
 
 When a PDF recompiles, the visible text passage stays at its previous vertical
 screen position, even if added content moves it to another page. Each split pane
@@ -451,6 +456,10 @@ a line below in normal or visual mode, and Cmd+Enter saves. Drag anywhere on the
 move the editor. Escape only returns to normal mode and never closes the note.
 Use `:wq` to save and close, or `:q` to discard and close. Discarding restores an
 existing note’s previous text or removes an unfinished new note.
+
+Selected text notes can be moved on the PDF: click a note once to select it
+(yellow), then left-drag it to its new position. Its text, size and formatting
+are preserved, and the position is saved. Double-click still opens the editor.
 
 In a split, the active pane's page badge uses the theme's selection color. With
 the status badge hidden, a small ACTIVE badge identifies that pane instead.
@@ -642,3 +651,9 @@ Standalone `typst compile`/`typst watch` outputs have no registration. For custo
 workflows, run `typst_source.py compile main.typ --server <Neovim-server>` (with
 optional `--input key=value` arguments). The source's parent directory is the
 project root, and the PDF is written beside the source.
+
+### Maintenance
+
+See [Storage and window state](docs/storage-and-window-state.md) for component
+ownership, workspace autosave rules, persistence guarantees, schema compatibility
+and regression tests.

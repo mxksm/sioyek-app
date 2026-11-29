@@ -4649,65 +4649,20 @@ bool is_platform_control_pressed(QKeyEvent* kevent){
 #endif
 }
 
-std::vector<std::wstring> get_last_opened_file_name() {
-    if (!OPEN_LAST_FILE_ON_STARTUP) return {};
-
-    static bool is_cached = false;
-    static std::vector<std::wstring> cached_result = {};
-
-    if (is_cached) return cached_result;
-
-    std::string file_path_;
-    std::ifstream last_state_file(last_opened_file_address_path.get_path_utf8());
-    std::vector<std::wstring> res;
-    while (std::getline(last_state_file, file_path_)) {
-        if (file_path_.empty() || file_path_.rfind("[window]", 0) == 0 || file_path_.rfind("[active]", 0) == 0 || file_path_.rfind("[recent] ", 0) == 0 || file_path_.rfind("[layout] ", 0) == 0) {
-            continue;
-        }
-        res.push_back(utf8_decode(file_path_));
-    }
-    last_state_file.close();
-    cached_result = res;
-    is_cached = true;
-
-    return res;
-}
-
 std::vector<WindowState> get_last_saved_windows_states() {
     std::vector<WindowState> states;
-    std::ifstream last_state_file(last_opened_file_address_path.get_path_utf8());
-    if (!last_state_file.is_open()) {
-        return states;
-    }
-    std::string line;
-    while (std::getline(last_state_file, line)) {
-        if (line.empty()) continue;
-        if (line.rfind("[window]", 0) == 0) {
-            WindowState state;
-            if (line.size() > 9) {
-                state.geometry_hex = line.substr(9);
-            }
-            states.push_back(state);
-        } else if (line.rfind("[layout] ", 0) == 0) {
-            if (states.empty()) states.emplace_back();
-            states.back().layout = QJsonDocument::fromJson(QByteArray::fromStdString(line.substr(9))).object();
-        } else if (line.rfind("[recent] ", 0) == 0) {
-            if (states.empty()) states.emplace_back();
-            states.back().recent_tabs.push_back(utf8_decode(line.substr(9)));
-        } else if (line.rfind("[active] ", 0) == 0) {
-            if (states.empty()) states.emplace_back();
-            std::istringstream value(line.substr(9));
-            value >> states.back().active_tab;
-        } else {
-            if (states.empty()) {
-                WindowState state;
-                states.push_back(state);
-            }
-            states.back().tabs.push_back(utf8_decode(line));
-        }
-    }
-    last_state_file.close();
+    QString error;
+    persistence::SessionStore store(QString::fromStdWString(last_opened_file_address_path.get_path()));
+    if (!store.read(states, error)) qWarning("Could not read session: %s", qPrintable(error));
     return states;
+}
+
+std::vector<std::wstring> get_last_opened_file_name() {
+    if (!OPEN_LAST_FILE_ON_STARTUP) return {};
+    std::vector<std::wstring> paths;
+    for (const auto& window : get_last_saved_windows_states())
+        paths.insert(paths.end(), window.tabs.begin(), window.tabs.end());
+    return paths;
 }
 
 bool stext_page_has_lines(fz_stext_page* page) {
