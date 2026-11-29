@@ -319,6 +319,58 @@ static void test_split_reopen(MainWidget* owner, const std::wstring& a, const st
     qInfo("PASS: split reopening preserves PDFs, views, focus and divider proportions across resizing and orientation changes, with closed-tab fallback");
 }
 
+static void test_swap_recent_tabs(MainWidget* owner, const std::wstring& a,
+    const std::wstring& b, const std::wstring& c) {
+    for (auto orientation : {Qt::Horizontal, Qt::Vertical}) {
+        for (int focused : {0, 1}) {
+            for (bool same_pdf : {false, true}) {
+                owner->remembered_split_view_.reset();
+                owner->open_document(a);
+                owner->toggle_split(orientation); settle();
+                auto other = owner->split_pane_.data();
+                other->open_document(same_pdf ? a : b);
+                owner->focus_split_pane(focused); settle();
+                auto active = owner->active_pane();
+                const auto active_path = active->doc()->get_path();
+                // Visit an unrelated tab, then return: the companion must stay
+                // behind c in MRU order when we exchange the panes.
+                active->open_document(c);
+                active->open_document(active_path); settle();
+                const auto recent = owner->window_tabs.recent_paths();
+                check(recent.size() == 3 && recent[0] == active_path && recent[1] == c,
+                    "third tab is the previous document before swapping");
+                for (int repeat = 0; repeat < 3; ++repeat) {
+                    const auto first = owner->doc()->get_path();
+                    const auto second = other->doc()->get_path();
+                    shortcut(repeat % 2 ? Qt::Key_L : Qt::Key_H,
+                        Qt::ControlModifier | Qt::MetaModifier);
+                    check(owner->doc()->get_path() == second && other->doc()->get_path() == first,
+                        "swap shortcut exchanges the pane documents");
+                    check(owner->active_pane() != active && owner->active_pane()->doc()->get_path() == active_path,
+                        "swap follows the active document to its new pane");
+                    active = owner->active_pane();
+                    check(owner->window_tabs.recent_paths() == recent,
+                        "swapping panes preserves the entire recent-tab order");
+                }
+                shortcut(Qt::Key_A, Qt::NoModifier);
+                check(owner->active_pane()->doc()->get_path() == c,
+                    "a still selects the previous document after swapping");
+                // Exercise the held-Control switcher's selection as well.
+                owner->active_pane()->open_document(active_path);
+                owner->cycle_recent_tab(1);
+                const auto& tabs = owner->window_tabs;
+                check(tabs.cycling_paths()[tabs.cycling_index()] == c,
+                    "Ctrl+Tab still previews the previous document after swapping");
+                owner->finish_recent_tab_cycle(true); settle();
+                check(owner->active_pane()->doc()->get_path() == c,
+                    "Ctrl+Tab commits the previous document");
+                owner->toggle_split(orientation); settle();
+            }
+        }
+    }
+    qInfo("PASS: pane swaps preserve focus and MRU order in both layouts, including repeated swaps and duplicate PDFs");
+}
+
 static void test_split() {
     try {
         qApp->setQuitOnLastWindowClosed(false);
@@ -327,7 +379,8 @@ static void test_split() {
         windows.front()->config_manager->deserialize_config("laser_pointer_duration_ms", L"1450");
         // Allow layout checks independently of the unrelated wall-clock laser benchmark.
         if (!qEnvironmentVariableIsSet("SIOYEK_SPLIT_GEOMETRY_ONLY") &&
-            !qEnvironmentVariableIsSet("SIOYEK_SPLIT_REOPEN_ONLY")) test_laser_cache();
+            !qEnvironmentVariableIsSet("SIOYEK_SPLIT_REOPEN_ONLY") &&
+            !qEnvironmentVariableIsSet("SIOYEK_SPLIT_SWAP_ONLY")) test_laser_cache();
         check(windows.size() == 1, "one initial window");
         QPointer<MainWidget> left = windows.front();
         if (qEnvironmentVariableIsSet("SIOYEK_PEN_PREVIEW")) {
@@ -374,6 +427,10 @@ static void test_split() {
             if (path != a) left->close_tab(path);
         left->open_document(b); left->open_document(c); left->select_tab(0);
         left->resize(1000, 700); settle();
+        if (qEnvironmentVariableIsSet("SIOYEK_SPLIT_SWAP_ONLY")) {
+            test_swap_recent_tabs(left, a, b, c);
+            test_result=0; QCoreApplication::quit(); return;
+        }
         test_split_reopen(left, a, b, c);
         if (qEnvironmentVariableIsSet("SIOYEK_SPLIT_REOPEN_ONLY")) {
             test_result=0; QCoreApplication::quit(); return;

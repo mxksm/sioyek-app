@@ -11684,6 +11684,8 @@ void MainWidget::swap_split_panes() {
         if (pane->is_drawing) pane->finish_drawing(pane->mapFromGlobal(QCursor::pos()));
         pane->remember_current_tab();
     }
+    const auto recent = owner->window_tabs.recent_paths();
+    const auto companion_recent = other->window_tabs.recent_paths();
     const auto first = owner->main_document_view->get_state();
     const auto second = other->main_document_view->get_state();
     owner->open_document(second);
@@ -11692,6 +11694,10 @@ void MainWidget::swap_split_panes() {
     owner->main_document_view->set_book_state(second.book_state);
     other->main_document_view->set_book_state(first.book_state);
     owner->focus_split_pane(focused_first ? 1 : 0);
+    // Moving existing views is not a tab visit. Opening the documents and
+    // transferring focus promote both paths, so restore the order afterward.
+    owner->window_tabs.restore_recent(recent);
+    other->window_tabs.restore_recent(companion_recent);
     owner->invalidate_render(); other->invalidate_render();
 }
 
