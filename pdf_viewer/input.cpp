@@ -3171,6 +3171,20 @@ public:
     void perform() override { widget->swap_split_panes(); }
     bool requires_document() override { return false; }
 };
+template<int Direction> class AdjustSplitDividerCommand : public Command {
+public:
+    static inline const std::string cname = Direction == -1 ? "move_split_divider_left" : Direction == 1 ? "move_split_divider_right" :
+        Direction == -2 ? "move_split_divider_up" : Direction == 2 ? "move_split_divider_down" : "center_split_divider";
+    static inline const std::string hname = Direction == -1 ? "Move split divider left" : Direction == 1 ? "Move split divider right" :
+        Direction == -2 ? "Move split divider up" : Direction == 2 ? "Move split divider down" : "Center split divider";
+    AdjustSplitDividerCommand(MainWidget* w) : Command(cname, w) {}
+    void perform() override {
+        const int steps = (Direction < 0 ? -1 : Direction > 0 ? 1 : 0) * std::clamp(num_repeats, 1, 20);
+        widget->adjust_split_divider(steps, std::abs(Direction) == 2 ? Qt::Vertical : Qt::Horizontal);
+    }
+    bool requires_document() override { return false; }
+};
+
 class InkLassoCommand : public Command {
 public:
     static inline const std::string cname = "toggle_ink_lasso";
@@ -7814,6 +7828,11 @@ CommandManager::CommandManager(ConfigManager* config_manager) {
     register_command<ToggleSplitCommand>();
     register_command<ToggleHorizontalSplitCommand>();
     register_command<SwapSplitPanesCommand>();
+    register_command<AdjustSplitDividerCommand<-1>>();
+    register_command<AdjustSplitDividerCommand<1>>();
+    register_command<AdjustSplitDividerCommand<-2>>();
+    register_command<AdjustSplitDividerCommand<2>>();
+    register_command<AdjustSplitDividerCommand<0>>();
     register_command<LinkedNavigationCommand>();
     register_command<InkLassoCommand>();
     register_command<FocusPaneCommand<-1>>();

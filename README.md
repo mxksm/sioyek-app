@@ -108,6 +108,9 @@ These are the macOS bindings supplied by the
 | Focus the left / right pane | Ctrl+H / Ctrl+L |
 | Swap the two split panes, keeping focus on the same PDF | Cmd+Ctrl+H or Cmd+Ctrl+L |
 | Focus the top / bottom pane | Ctrl+K / Ctrl+J |
+| Move the divider left / right | Ctrl+Shift+H / Ctrl+Shift+L |
+| Move the divider up / down in a stacked split | Ctrl+Shift+K / Ctrl+Shift+J |
+| Center the divider (equal panes) | Ctrl+= |
 | Link / unlink navigation in both panes | Cmd+L |
 | Switch focus to the other pane | Cmd+Option+W |
 | Open a separate window / close the entire window | Ctrl+T / Ctrl+W |
@@ -133,6 +136,9 @@ Split view supports exactly two panes, either side by side or stacked. The other
 layout's shortcut reorients the existing panes; repeating the current layout's
 shortcut collapses the split. Both PDFs, their reading positions, and focus stay
 intact when changing orientation. Drag the divider to adjust the proportions.
+Keyboard resizing moves the divider by 5% per press, regardless of the focused
+pane, and accepts a numeric count. Resizing leaves both PDFs' reading positions
+and focus unchanged; the same commands are available in `:`.
 In split view, tab selection and document pickers act on the focused pane.
 Closing the active tab returns to the most recently focused tab that is still open.
 Cmd+Shift+T or `u` restores closed tabs in reverse closing order, including their tab

@@ -201,6 +201,44 @@ static void test_laser_cache() {
     qInfo("PASS: laser crossings fade independently and duration controls fading and expiry");
 }
 
+static void test_divider_shortcuts(MainWidget* owner, Qt::Orientation orientation, int focused) {
+#ifdef Q_OS_MACOS
+    const auto control = Qt::MetaModifier;
+#else
+    const auto control = Qt::ControlModifier;
+#endif
+    const auto resize_modifiers = control | Qt::ShiftModifier;
+    const auto backward = orientation == Qt::Horizontal ? Qt::Key_H : Qt::Key_K;
+    const auto forward = orientation == Qt::Horizontal ? Qt::Key_L : Qt::Key_J;
+    auto fraction = [&] { const auto s=owner->pdf_splitter_->sizes(); return double(s[0])/(s[0]+s[1]); };
+    owner->focus_split_pane(focused); settle();
+    const auto first=owner->main_document_view->get_state().book_state;
+    const auto second=owner->split_pane_->main_document_view->get_state().book_state;
+    shortcut(Qt::Key_Equal,control); settle();
+    check(std::abs(fraction()-.5)<.005,"Ctrl+= centers either orientation from either pane");
+    shortcut(backward,resize_modifiers); settle();
+    check(std::abs(fraction()-.45)<.005,"Ctrl+Shift+H/K moves divider backward by five percent");
+    shortcut(forward,resize_modifiers); settle();
+    check(std::abs(fraction()-.5)<.005,"Ctrl+Shift+L/J moves divider forward by five percent");
+    shortcut(Qt::Key_3,Qt::NoModifier);
+    shortcut(forward,resize_modifiers); settle();
+    check(std::abs(fraction()-.65)<.005,"numeric prefix multiplies divider movement");
+    const auto unchanged=owner->pdf_splitter_->sizes();
+    shortcut(orientation==Qt::Horizontal ? Qt::Key_J : Qt::Key_L,resize_modifiers);
+    check(owner->pdf_splitter_->sizes()==unchanged,"wrong-axis resize does not change the split");
+    for (int i=0;i<22;++i) shortcut(forward,resize_modifiers);
+    check(owner->pdf_splitter_->sizes()[1]>=120,"resizing forward cannot hide the second PDF");
+    for (int i=0;i<22;++i) shortcut(backward,resize_modifiers);
+    check(owner->pdf_splitter_->sizes()[0]>=120,"resizing backward cannot hide the first PDF");
+    shortcut(Qt::Key_Equal,control); settle();
+    auto same=[](const OpenedBookState& a,const OpenedBookState& b) {
+        return std::abs(a.zoom_level-b.zoom_level)<.001 && std::abs(a.offset_x-b.offset_x)<.01 && std::abs(a.offset_y-b.offset_y)<.01;
+    };
+    check(same(first,owner->main_document_view->get_state().book_state) &&
+        same(second,owner->split_pane_->main_document_view->get_state().book_state),"keyboard resizing preserves both reading positions and zooms");
+    check(owner->active_pane()==(focused?owner->split_pane_.data():owner),"resizing preserves focused pane");
+}
+
 static void test_split_reopen(MainWidget* owner, const std::wstring& a, const std::wstring& b,
     const std::wstring& c) {
     auto fraction = [&] {
@@ -216,6 +254,7 @@ static void test_split_reopen(MainWidget* owner, const std::wstring& a, const st
             owner->main_document_view->goto_page(1);
             other->main_document_view->goto_page(2);
             owner->focus_split_pane(focused); settle();
+            test_divider_shortcuts(owner,orientation,focused);
             owner->pdf_splitter_->setSizes({650,350}); settle();
             const double divider = fraction();
             const auto hidden = (focused ? owner : other.data())->main_document_view->get_state();
@@ -275,6 +314,8 @@ static void test_split_reopen(MainWidget* owner, const std::wstring& a, const st
     owner->focus_split_pane(0); owner->toggle_split(); settle();
     owner->remembered_split_view_.reset();
     owner->open_document(b); owner->open_document(a);
+    owner->adjust_split_divider(-1); owner->adjust_split_divider(0);
+    check(!owner->split_pane_,"divider commands do not create a split when none exists");
     qInfo("PASS: split reopening preserves PDFs, views, focus and divider proportions across resizing and orientation changes, with closed-tab fallback");
 }
 

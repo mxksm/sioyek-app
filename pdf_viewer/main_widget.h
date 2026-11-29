@@ -261,6 +261,8 @@ public:
     MainWidget* tab_owner() { return split_owner_ ? split_owner_ : this; }
     MainWidget* active_pane();
     void toggle_split(Qt::Orientation orientation = Qt::Horizontal);
+    // Move in 5% steps along the given axis; zero centers either split layout.
+    void adjust_split_divider(int steps, Qt::Orientation orientation = Qt::Horizontal);
     bool linked_navigation_ = false;
     bool replaying_linked_navigation_ = false;
     void toggle_linked_navigation();

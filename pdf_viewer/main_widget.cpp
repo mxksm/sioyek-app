@@ -11695,6 +11695,30 @@ void MainWidget::swap_split_panes() {
     owner->invalidate_render(); other->invalidate_render();
 }
 
+void MainWidget::adjust_split_divider(int steps, Qt::Orientation orientation) {
+    auto owner = tab_owner();
+    if (!owner->split_pane_ || !owner->pdf_splitter_) return;
+    auto splitter = owner->pdf_splitter_;
+    if (steps && splitter->orientation() != orientation) return;
+    const auto sizes = splitter->sizes();
+    if (sizes.size() != 2 || sizes[0] + sizes[1] <= 0) return;
+    const int total = sizes[0] + sizes[1];
+    const double fraction = steps ? double(sizes[0]) / total + 0.05 * std::clamp(steps, -20, 20) : 0.5;
+    const int first = qRound(total * std::clamp(fraction, 0.0, 1.0));
+    const auto left_view = owner->main_document_view->get_state().book_state;
+    const auto right_view = owner->split_pane_->main_document_view->get_state().book_state;
+    // QSplitter enforces each pane's minimum size. Resizing must not navigate
+    // either PDF or move keyboard focus away from the current pane.
+    splitter->setSizes({first, total - first});
+    owner->main_document_view->set_book_state(left_view);
+    owner->split_pane_->main_document_view->set_book_state(right_view);
+    const auto actual = splitter->sizes();
+    owner->remembered_split_fraction_[splitter->orientation() == Qt::Vertical] =
+        double(actual[0]) / (actual[0] + actual[1]);
+    owner->update_split_focus();
+    owner->invalidate_render(); owner->split_pane_->invalidate_render();
+}
+
 void MainWidget::toggle_split(Qt::Orientation orientation) {
 #ifndef SIOYEK_ANDROID
     MainWidget* owner = tab_owner();
