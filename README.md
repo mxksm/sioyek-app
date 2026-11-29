@@ -426,8 +426,12 @@ mode, then closes the list; Enter runs the selected command in either mode.
 Press **Tab** inside `:` to search by shortcut instead of command name. Press the
 actual keys (including Space, Shift, Cmd, Ctrl, or Alt combinations); any ordered
 subset of a binding matches. For example, Space lists Space-prefixed actions,
-and Space then `f` narrows them to file actions. Use ↑/↓ to select, Enter to run,
-and Backspace to remove the last key. Tab or Esc returns to name search, keeping
+and Space then `f` narrows them to file actions. Press a modifier by itself to
+browse matching chords immediately: Cmd shows Cmd shortcuts, and adding Shift
+narrows that to Cmd+Shift shortcuts. The filter stays visible after release;
+pressing a non-modifier key records the actual chord instead. Use ↑/↓ to select,
+Enter to run, and Backspace to clear an unfinished modifier filter or remove the
+last recorded key. Tab or Esc returns to name search, keeping
 both queries. Tab, Esc, Enter, and unmodified ↑/↓ and Backspace are picker controls
 rather than searchable keys in this mode.
 

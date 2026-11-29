@@ -1945,14 +1945,50 @@ QStringList shortcut_tokens(QString binding) {
     return tokens;
 }
 
-bool shortcut_matches(const QStringList& binding, const QStringList& query) {
-    // Match an ordered subset of whole keystrokes, never letters inside modifier
-    // names or across alternative bindings. Space is a real token, not whitespace.
+QStringList shortcut_modifier_labels(Qt::KeyboardModifiers modifiers) {
+    QStringList labels;
+#ifdef Q_OS_MACOS
+    if (modifiers & Qt::ControlModifier) labels.append("Cmd");
+    if (modifiers & Qt::MetaModifier) labels.append("Ctrl");
+#else
+    if (modifiers & Qt::MetaModifier) labels.append("Cmd");
+    if (modifiers & Qt::ControlModifier) labels.append("Ctrl");
+#endif
+    if (modifiers & Qt::AltModifier) labels.append("Alt");
+    if (modifiers & Qt::ShiftModifier) labels.append("Shift");
+    return labels;
+}
+
+bool shortcut_matches(const QStringList& binding, const QStringList& query, const QStringList& modifiers) {
+    // Match an ordered subset of whole keystrokes. An unfinished modifier chord
+    // matches any following key containing those modifiers, including extras.
     int matched = 0;
     for (const auto& token : binding) {
-        if (matched < query.size() && token == query[matched]) ++matched;
+        if (matched < query.size()) {
+            if (token == query[matched]) ++matched;
+            continue;
+        }
+        if (modifiers.isEmpty()) return true;
+        auto chord = token;
+        if (chord.startsWith('<') && chord.endsWith('>')) chord = chord.mid(1, chord.size()-2);
+        QStringList parts;
+        // Read the binding syntax directly: special keys can have nested
+        // brackets, e.g. <C-<tab>>, and are not plain display labels.
+        while (chord.size() >= 2 && chord[1] == '-') {
+            QString modifier;
+            if (chord[0] == 'D') modifier = "Cmd";
+            else if (chord[0] == 'C') modifier = "Ctrl";
+            else if (chord[0] == 'A') modifier = "Alt";
+            else if (chord[0] == 'S') modifier = "Shift";
+            else break;
+            parts.append(modifier); chord.remove(0, 2);
+        }
+        if (chord.size() == 1 && chord.front().isUpper()) parts.append("Shift");
+        if (std::all_of(modifiers.begin(), modifiers.end(), [&](const QString& modifier) {
+            return parts.contains(modifier);
+        })) return true;
     }
-    return matched == query.size();
+    return matched == query.size() && modifiers.isEmpty();
 }
 }
 
@@ -2128,6 +2164,7 @@ void CommandSelector::toggle_shortcut_search() {
 void CommandSelector::refresh_shortcut_query() {
     QStringList labels;
     for (const auto& token : shortcut_query_) labels.append(shortcut_label(token).trimmed());
+    if (!shortcut_modifiers_.isEmpty()) labels.append(shortcut_modifiers_.join("+") + "+…");
     { QSignalBlocker block(line_edit); line_edit->setText(labels.join("  ")); }
     on_text_change(line_edit->text());
 }
@@ -2139,7 +2176,7 @@ bool CommandSelector::on_text_change(const QString& text) {
             const auto entry = key_map.find(name.toStdString());
             if (entry == key_map.end()) continue;
             for (const auto& binding : entry->second) {
-                if (shortcut_matches(shortcut_tokens(QString::fromStdString(binding)), shortcut_query_)) {
+                if (shortcut_matches(shortcut_tokens(QString::fromStdString(binding)), shortcut_query_, shortcut_modifiers_)) {
                     matches.push_back(entry->first);
                     break;
                 }
@@ -2303,12 +2340,25 @@ bool CommandSelector::eventFilter(QObject* object, QEvent* event) {
                     QCoreApplication::sendEvent(get_view(), &navigation); return true;
                 }
                 if (key->key() == Qt::Key_Backspace && key->modifiers() == Qt::NoModifier) {
-                    if (!shortcut_query_.isEmpty()) shortcut_query_.removeLast();
+                    if (!shortcut_modifiers_.isEmpty()) shortcut_modifiers_.clear();
+                    else if (!shortcut_query_.isEmpty()) shortcut_query_.removeLast();
                     refresh_shortcut_query(); return true;
                 }
-                if (key->key() == Qt::Key_Shift || key->key() == Qt::Key_Control ||
-                    key->key() == Qt::Key_Meta || key->key() == Qt::Key_Alt || key->key() == Qt::Key_CapsLock) return true;
+                Qt::KeyboardModifier modifier = Qt::NoModifier;
+                switch (key->key()) {
+                case Qt::Key_Shift: modifier = Qt::ShiftModifier; break;
+                case Qt::Key_Control: modifier = Qt::ControlModifier; break;
+                case Qt::Key_Meta: modifier = Qt::MetaModifier; break;
+                case Qt::Key_Alt: modifier = Qt::AltModifier; break;
+                case Qt::Key_CapsLock: return true;
+                }
+                if (modifier != Qt::NoModifier) {
+                    // Qt may omit the key being pressed from modifiers().
+                    shortcut_modifiers_ = shortcut_modifier_labels(key->modifiers() | modifier);
+                    refresh_shortcut_query(); return true;
+                }
                 if (main_widget) {
+                    shortcut_modifiers_.clear();
                     shortcut_query_.append(QString::fromStdString(main_widget->input_handler->key_sequence_for_event(key)));
                     refresh_shortcut_query();
                 }

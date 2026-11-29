@@ -710,6 +710,7 @@ private:
     bool shortcut_search_ = false;
     QString name_query_;
     QStringList shortcut_query_;
+    QStringList shortcut_modifiers_; // incomplete chord, retained after releasing modifiers
     void toggle_shortcut_search();
     void refresh_shortcut_query();
     void set_results(const std::vector<std::string>& names);

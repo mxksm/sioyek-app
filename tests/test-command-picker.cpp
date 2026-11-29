@@ -167,7 +167,7 @@ static void test_shortcut_search(MainWidget* pane) {
     const std::unordered_map<std::string,std::vector<std::string>> bindings = {
         {"library", {" fl"}}, {"recents", {" ff"}}, {"contents", {" fw"}},
         {"theme", {" th"}}, {"letter", {"f"}}, {"shifted", {"F"}},
-        {"modified", {"<D-f>"}}, {"number", {"3"}}, {"batch", {"{ zz}"}},
+        {"modified", {"<D-f>", "<D-F>", "<D-C-f>", "<D-A-f>"}}, {"number", {"3"}}, {"batch", {"{ zz}"}},
         {"alternatives", {" a", "b"}}, {"question", {"?"}}, {"ctrl", {"<C-f>"}}, {"cycle", {"<C-<tab>>"}}
     };
     QStringList elements = {"library","recents","contents","theme","letter","shifted",
@@ -205,6 +205,36 @@ static void test_shortcut_search(MainWidget* pane) {
 #else
     const auto command=Qt::MetaModifier, control=Qt::ControlModifier;
 #endif
+    const int command_key = command == Qt::ControlModifier ? Qt::Key_Control : Qt::Key_Meta;
+    const int control_key = control == Qt::ControlModifier ? Qt::Key_Control : Qt::Key_Meta;
+    key(command_key);
+    check(count()==1 && name()=="modified" && edit->text()=="Cmd+…",
+        "Command alone filters immediately and remains visible after release");
+    key(Qt::Key_Tab); key(Qt::Key_Tab);
+    check(edit->text()=="Cmd+…" && count()==1,"modifier query survives switching search modes");
+    key(Qt::Key_Shift,{},command|Qt::ShiftModifier);
+    check(count()==1 && name()=="modified" && edit->text()=="Cmd+Shift+…",
+        "additional modifiers refine the unfinished chord");
+    key(Qt::Key_F,"F",command|Qt::ShiftModifier);
+    check(count()==1 && name()=="modified" && edit->text()=="Cmd+Shift+F",
+        "typing the key completes one chord without retaining a modifier prefix");
+    key(Qt::Key_Backspace);
+    check(edit->text().isEmpty() && count()==13,"completed chord erases as one key");
+    key(control_key);
+    check(count()==3 && edit->text()=="Ctrl+…","Control alone includes combinations with additional modifiers");
+    key(command_key,{},control|command);
+    check(count()==1 && name()=="modified" && edit->text()=="Cmd+Ctrl+…",
+        "modifier matching is independent of their press order");
+    key(Qt::Key_Alt,{},command|Qt::AltModifier);
+    check(count()==1 && edit->text()=="Cmd+Alt+…","Option combinations can be searched alone");
+    key(Qt::Key_Backspace); key(Qt::Key_Shift);
+    check(count()==2 && edit->text()=="Shift+…","Shift alone matches uppercase letter bindings");
+    key(Qt::Key_Backspace);
+    key(Qt::Key_Space," "); key(command_key);
+    check(count()==0 && edit->text()=="Space  Cmd+…","modifier prefixes follow previously recorded keys");
+    key(Qt::Key_Backspace);
+    check(count()==6 && edit->text()=="Space","Backspace first clears only the unfinished modifier chord");
+    key(Qt::Key_Backspace);
     key(Qt::Key_F,"f",command);
     check(count()==1 && name()=="modified" && edit->text()=="Cmd+f","Command chord is captured without dispatching it");
     key(Qt::Key_Backspace); key(Qt::Key_F,"f",control);
