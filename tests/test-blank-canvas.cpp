@@ -87,6 +87,29 @@ static void run() {
         }
         check(read(blank_canvas_path()) == original_pdf && saved_strokes(sidecar) == 1,
             "reopening never regenerates the canvas or discards ink");
+        const auto second_path = directory + "/second.pdf";
+        check(QFile::copy(QString::fromStdWString(real), second_path), "create second tab fixture");
+        pane->open_document(second_path.toStdWString());
+        for (const auto& previous : {real, second_path.toStdWString()}) {
+            pane->open_document(previous);
+            pane->dv()->set_zoom_level(1.4f, true);
+            pane->dv()->goto_offset_within_page(0,230);
+            const auto view = pane->dv()->get_state().book_state;
+            const auto tabs = pane->window_tabs.paths();
+            const auto closed_count = pane->closed_tabs_.size();
+            pane->open_blank_canvas();
+            pane->close_current_tab();
+            check(pane->doc()->get_path() == previous, "closing canvas returns to most recent tab, not tab order");
+            check(pane->window_tabs.paths() == tabs && pane->closed_tabs_.size() == closed_count,
+                "closing canvas neither removes a PDF nor records a closed canvas");
+            const auto restored = pane->dv()->get_state().book_state;
+            check(restored.zoom_level == view.zoom_level && restored.offset_y == view.offset_y,
+                "returning from canvas restores the previous PDF view");
+            check(saved_strokes(sidecar) == 1, "closing canvas preserves its drawings");
+        }
+        pane->open_document(real);
+        pane->close_tab(second_path.toStdWString());
+        pane->open_blank_canvas();
         pane->cycle_recent_tab(1); pane->finish_recent_tab_cycle(true);
         check(pane->doc()->get_path() == real, "Ctrl+Tab from canvas selects the most recent real PDF");
         pane->execute_macro_if_enabled(L"new_tab");
@@ -107,6 +130,17 @@ static void run() {
         pane->pop_all_widgets();
         pane->open_blank_canvas(); pane->toggle_split(); settle();
         check(pane->split_pane_ && pane->split_pane_->doc() == canvas, "split panes share the same canvas object");
+        for (int side : {0,1}) {
+            pane->focus_split_pane(side);
+            auto active = pane->active_pane();
+            auto companion = side ? pane : pane->split_pane_.data();
+            active->select_tab(0);
+            active->open_blank_canvas();
+            active->close_current_tab();
+            check(active->doc()->get_path() == real && companion->doc() == canvas && pane->active_pane() == active,
+                "closing split canvas returns in the same pane without changing companion or focus");
+            active->open_blank_canvas();
+        }
         pane->focus_split_pane(1); pane->split_pane_->select_tab(0);
         pane->split_pane_->close_current_tab(); settle();
         check(pane->isVisible() && pane->window_tabs.paths().empty() && pane->doc() == canvas &&

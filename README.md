@@ -543,7 +543,9 @@ view settings, not copies of PDFs or drawings.
 Cmd+T opens one persistent **100-page** blank PDF, shared across windows and panes. It has no
 number or label in the tab bar and stays out of recents, the library and Ctrl+Tab.
 Repeated Cmd+T reuses it. Closing the last PDF with Cmd+W returns to the canvas;
-Cmd+W on the canvas leaves it open. Use the document pickers to open real PDFs.
+Cmd+W on the canvas returns to the most recently active PDF tab, keeping the
+canvas and its drawings saved. If no PDF tabs remain, the canvas stays open.
+Use the document pickers to open real PDFs.
 
 Use the usual page navigation (`d`/`l`, `gg`/`G`) to move around the canvas.
 Existing one-page canvases expand automatically, preserving page-one drawings and

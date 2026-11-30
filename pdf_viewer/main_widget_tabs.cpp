@@ -172,6 +172,16 @@ void MainWidget::close_current_tab() {
         }
     }
     if (removed_current) return;
+    if (doc() && is_blank_canvas(doc()->get_path())) {
+        auto owner = tab_owner();
+        owner->finish_recent_tab_cycle(false);
+        // The canvas is deliberately absent from numbered tabs and MRU, so
+        // the newest real tab is the one to return to, without closing it.
+        const auto recent = owner->window_tabs.recent_paths();
+        if (!recent.empty()) handle_goto_tab(recent.front());
+        owner->persist(true);
+        return;
+    }
     if (doc()) close_tab(doc()->get_path());
     else open_blank_canvas();
 }
