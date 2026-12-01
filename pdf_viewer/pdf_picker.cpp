@@ -19,6 +19,23 @@
 extern float DARK_MODE_CONTRAST;
 
 namespace {
+// PDF extraction can turn a space into a newline or a run of whitespace.
+// Collapse those runs without trimming: query edge spaces constrain the match.
+QString normalized_phrase(const QString& text) {
+    QString result;
+    result.reserve(text.size());
+    bool space = false;
+    for (QChar c : text) {
+        if (c.isSpace()) {
+            if (!space) result += ' ';
+            space = true;
+        } else {
+            result += c;
+            space = false;
+        }
+    }
+    return result == " " ? QString() : result;
+}
 QString raster_key(const QString& path, int page) {
     const QFileInfo info(path);
     // Include file metadata so recompilation cannot leave stale previews behind.
@@ -26,7 +43,7 @@ QString raster_key(const QString& path, int page) {
         QString::number(info.lastModified().toMSecsSinceEpoch()) + ':' + QString::number(page);
 }
 QString preview_key(const QString& path, int page, const QString& query) {
-    return raster_key(path,page) + QChar(0x1f) + query.simplified();
+    return raster_key(path,page) + QChar(0x1f) + normalized_phrase(query);
 }
 std::mutex raster_mutex;
 QCache<QString,QImage> rasters(16 * 1024); // shared, 16 MiB; query changes reuse PDF pixels
@@ -38,18 +55,18 @@ void PdfPickerWorker::cancel() { ++generation_; std::lock_guard<std::mutex> lock
 void PdfPickerWorker::preview(QString path, int page, QString query) {
     std::lock_guard<std::mutex> lock(mutex_);
     cookie_.abort=1;
-    pending_ = Job{path, query.simplified(), {}, page, false, ++generation_}; ready_.notify_one();
+    pending_ = Job{path, normalized_phrase(query), {}, page, false, ++generation_}; ready_.notify_one();
 }
 void PdfPickerWorker::search(QStringList paths, QString query) {
     std::lock_guard<std::mutex> lock(mutex_);
     cookie_.abort=1;
-    pending_ = Job{{}, query.simplified(), paths, 0, true, ++generation_}; ready_.notify_one();
+    pending_ = Job{{}, normalized_phrase(query), paths, 0, true, ++generation_}; ready_.notify_one();
 }
 void PdfPickerWorker::run() {
     fz_context* ctx = fz_new_context(nullptr, shared_mupdf_locks(), 16 * 1024 * 1024);
     if (!ctx) return;
     fz_register_document_handlers(ctx);
-    const QString cache_dir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/library-text-v1";
+    const QString cache_dir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/library-text-v2";
     QDir().mkpath(cache_dir);
     while (!stopping_) {
         Job job;
@@ -148,7 +165,7 @@ void PdfPickerWorker::run() {
                             fz_drop_page(ctx,page);page=nullptr;
                             buffer=fz_new_buffer_from_stext_page(ctx,text);
                             unsigned char* bytes=nullptr; const auto length=fz_buffer_storage(ctx,buffer,&bytes);
-                            pages.append(QString::fromUtf8(reinterpret_cast<char*>(bytes),int(length)).simplified());
+                            pages.append(normalized_phrase(QString::fromUtf8(reinterpret_cast<char*>(bytes),int(length))));
                             fz_drop_buffer(ctx,buffer);buffer=nullptr;fz_drop_stext_page(ctx,text);text=nullptr;
                         }
                     } fz_always(ctx) { fz_drop_device(ctx,device);fz_drop_page(ctx,page);fz_drop_buffer(ctx,buffer);fz_drop_stext_page(ctx,text);fz_drop_document(ctx,doc); }
@@ -199,7 +216,7 @@ bool PdfPickerPreview::is_cached(const QString& path,int page,const QString& que
     return cache_.contains(preview_key(path,page,query));
 }
 void PdfPickerPreview::select(QString path,int page,QString query,QList<int> matching_pages) {
-    query=query.simplified();
+    query=normalized_phrase(query);
     const QString key=preview_key(path,page,query);
     matching_pages_=std::move(matching_pages);
     if(selection_key_==key) return; // model refreshes must not reset preview navigation

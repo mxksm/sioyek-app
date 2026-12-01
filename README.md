@@ -296,7 +296,8 @@ Recent and folder pickers also have previews. All retain the normal-mode search
 editing and result navigation described below.
 
 Content search matches a case-insensitive literal phrase, allowing normalized
-whitespace. Results contain one row per PDF, with its number of matching pages.
+whitespace. Leading and trailing spaces are meaningful: ` he `
+requires spaces around `he`, so it does not match inside `the`. Results contain one row per PDF, with its number of matching pages.
 The first search extracts text in the background; compressed text caches under
 Sioyek's cache directory speed later searches and are refreshed when PDFs change.
 Changing the query cancels older work. Results arrive as files are searched, with

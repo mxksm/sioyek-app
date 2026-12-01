@@ -57,6 +57,32 @@ static void run(){try{
     rendered=false;worker.preview(grouped,1,"Matching phrase");wait([&]{return rendered;});
     check(preview.hits.size()==2,"preview highlights all occurrences on its page");
     {
+        QTemporaryDir boundaryDir;
+        const auto spaced=boundaryDir.path()+"/spaced.pdf", embedded=boundaryDir.path()+"/embedded.pdf";
+        pdf(spaced,"the he there", " he ");
+        pdf(embedded,"the other theme");
+        auto findPhrase=[&](const QString& query) {
+            done=false;hits.clear();worker.search({spaced,embedded},query);wait([&]{return done;});
+        };
+        findPhrase("he");check(hits.size()==2,"unbounded content query still matches substrings");
+        findPhrase(" he ");
+        check(hits.size()==1 && hits[0].path==spaced && hits[0].matching_pages==QList<int>({0,1}),
+              "leading and trailing spaces exclude embedded words and survive page extraction");
+        findPhrase(" he ");check(hits.size()==1,"cached page text preserves boundary spaces");
+        findPhrase("  HE\t ");check(hits.size()==1,"whitespace normalization preserves both query boundaries");
+        findPhrase("   ");check(hits.empty(),"whitespace-only query does not search every PDF");
+        PdfPickerPreview boundaryPreview(pane,pane->opengl_widget);
+        boundaryPreview.select(spaced,1,"he");wait([&]{return !boundaryPreview.is_loading();});
+        check(!boundaryPreview.is_cached(spaced,1," he "),"preview cache distinguishes bounded and unbounded queries");
+        boundaryPreview.select(spaced,1," he ");wait([&]{return !boundaryPreview.is_loading();});
+        check(boundaryPreview.is_cached(spaced,1," he "),"bounded preview has its own cached highlights");
+        rendered=false;worker.preview(spaced,1," he ");wait([&]{return rendered;});
+        check(preview.hits.size()==1,"preview highlights only the surrounded word, not the or there");
+        rendered=false;worker.preview(embedded,1," he ");wait([&]{return rendered;});
+        check(preview.hits.empty(),"preview does not highlight substring matches for a spaced query");
+        qInfo("PASS: meaningful query edge spaces, cached extraction, preview cache and exact highlights");
+    }
+    {
         PdfPickerPreview cached(pane, pane->opengl_widget);cached.resize(500,700);
         cached.select(first,1,"Replacement text");wait([&]{return !cached.is_loading();});
         const auto old_mode = pane->opengl_widget->get_current_color_mode();
