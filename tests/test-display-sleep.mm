@@ -40,6 +40,12 @@ int main(int argc, char** argv) {
         [NSApp activateIgnoringOtherApps:YES];
         window.raise(); window.activateWindow();
         settle(1000); // Allow the window manager to finish tiling the test window.
+        if (first_swap_ms < 0) {
+            NSWindow* native = [(NSView*)window.winId() window];
+            qInfo("Startup state: suspended=%d updates=%d exposed=%d nativeVisible=%d activeSpace=%d occluded=%d screen=%d",
+                  app.renderingSuspended(), window.updatesEnabled(), window.windowHandle()->isExposed(),
+                  native.visible, native.onActiveSpace, !(native.occlusionState & NSWindowOcclusionStateVisible), native.screen != nil);
+        }
         qInfo("First presented frame: %lld ms", static_cast<long long>(first_swap_ms));
         check(first_swap_ms >= 0 && first_swap_ms < 500,
               "ordinary startup presents before the monitor-settle delay");
@@ -100,26 +106,37 @@ int main(int argc, char** argv) {
         };
         before = swaps;
         changeScreen();
-        check(app.renderingSuspended() && !window.updatesEnabled(), "screen change suspends before Qt's synchronous repaint");
-        check(swaps == before, "screen change cannot immediately swap the old drawable");
-        QApplication::sendEvent(&window, &queued);
-        window.repaint(); settle(100);
-        check(swaps == before, "queued and explicit repaints cannot present during reconfiguration");
-        for (int i = 0; i < 4; ++i) { changeScreen(); settle(150); }
-        settle(150);
-        check(app.renderingSuspended() && swaps == before, "a burst of display changes restarts the settle delay");
-        settle(650);
-        check(!app.renderingSuspended() && swaps > before, "composition resumes after final display change");
-        check(!disabled.updatesEnabled(), "display changes preserve preexisting disabled state");
+        check(!app.renderingSuspended() && !window.updatesEnabled(),
+              "ordinary monitor move guards only the current event-loop turn");
+        check(swaps == before, "screen change cannot synchronously swap the old drawable");
+        window.update(); settle(100);
+        check(swaps > before, "ordinary monitor move presents without the 500ms delay");
+        check(!disabled.updatesEnabled(), "monitor moves preserve preexisting disabled state");
 #if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
         before = swaps;
         QEvent dpi(QEvent::DevicePixelRatioChange);
         QApplication::sendEvent(window.windowHandle(), &dpi);
-        check(app.renderingSuspended() && swaps == before, "Retina/external DPI change blocks immediate composition");
-        settle(750);
-        check(!app.renderingSuspended() && swaps > before, "DPI change resumes with a new frame");
+        check(!app.renderingSuspended() && !window.updatesEnabled() && swaps == before,
+              "ordinary DPI change guards the old frame without a settle delay");
+        settle(100);
+        check(swaps > before, "DPI change promptly presents a new frame");
 #endif
-        qInfo("PASS: actual Qt screenChanged/DPI repaint paths, frame swaps and multi-monitor event bursts");
+        // Native topology events, unlike an ordinary window move, retain the
+        // global settle guard and debounce trailing Qt screen/DPI notifications.
+        app.setDisplayReconfiguring(true);
+        before = swaps;
+        changeScreen();
+        QApplication::sendEvent(&window, &queued);
+        window.repaint(); settle(100);
+        check(app.renderingSuspended() && swaps == before,
+              "queued and explicit repaints cannot present during reconfiguration");
+        app.setDisplayReconfiguring(false);
+        for (int i = 0; i < 4; ++i) { changeScreen(); settle(150); }
+        settle(150);
+        check(app.renderingSuspended() && swaps == before, "a burst of topology events restarts the settle delay");
+        settle(650);
+        check(!app.renderingSuspended() && swaps > before, "composition resumes after final topology event");
+        qInfo("PASS: immediate monitor/DPI moves and guarded hardware reconfiguration bursts");
 
         app.setDisplayReconfiguring(true);
         post(NSWorkspaceWillSleepNotification);
@@ -131,7 +148,8 @@ int main(int argc, char** argv) {
         app.setDisplayReconfiguring(false); settle(750);
         check(!app.renderingSuspended(), "both blockers must clear before rendering resumes");
         // A later monitor-removal event is still guarded after the wake delay.
-        before = swaps; changeScreen();
+        before = swaps; app.setDisplayReconfiguring(true); changeScreen();
+        app.setDisplayReconfiguring(false);
         check(app.renderingSuspended() && swaps == before, "late topology changes suspend again after wake");
         post(NSWorkspaceScreensDidSleepNotification); settle(750);
         check(app.renderingSuspended(), "sleep cancels a pending topology resume");
@@ -150,12 +168,23 @@ int main(int argc, char** argv) {
         QObject::connect(pane, &QOpenGLWidget::frameSwapped, &shell, [&] { ++child_swaps; });
         before = swaps;
         shell.windowHandle()->screenChanged(shell.screen());
-        check(app.renderingSuspended() && !shell.updatesEnabled() && !window.updatesEnabled(), "all windows suspend before a child-pane shell repaints");
-        QApplication::sendEvent(&shell, &queued); settle(150);
-        check(child_swaps == 0 && swaps == before, "neither top-level nor child GL panes swap while suspended");
-        settle(650);
-        check(!app.renderingSuspended() && shell.updatesEnabled() && window.updatesEnabled() && child_swaps > 0,
-              "multiwindow composition resumes after settling");
+        check(!app.renderingSuspended() && !shell.updatesEnabled() && window.updatesEnabled(),
+              "moving a child-pane shell does not pause all windows");
+        check(child_swaps == 0, "child pane cannot synchronously swap its old drawable");
+        window.update(); settle(100);
+        check(child_swaps > 0 && swaps > before,
+              "moved shell and independent window promptly render");
+        app.setDisplayReconfiguring(true);
+        before = swaps;
+        const int child_before = child_swaps;
+        shell.windowHandle()->screenChanged(shell.screen());
+        QApplication::sendEvent(&shell, &queued); settle(100);
+        check(!shell.updatesEnabled() && !window.updatesEnabled() &&
+              child_swaps == child_before && swaps == before,
+              "hardware reconfiguration still suspends every window and child pane");
+        app.setDisplayReconfiguring(false); settle(750);
+        check(shell.updatesEnabled() && window.updatesEnabled() && child_swaps > child_before,
+              "all windows resume after hardware reconfiguration");
         qInfo("PASS: multiple windows and nested GL-pane composition");
 
         // A window sent to another Space can remain QWidget-visible even while

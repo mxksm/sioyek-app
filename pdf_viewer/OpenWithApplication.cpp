@@ -122,7 +122,7 @@ void OpenWithApplication::refreshWindowPresentation() {
     for (auto window : topLevelWidgets()) {
         if (!windowReadyForPresentation(window)) suspendWindow(window);
     }
-    if (rendering_suspended_) return;
+    if (rendering_suspended_ || pending_screen_changes_ > 0) return;
     auto windows = std::move(suspended_windows_);
     suspended_windows_.clear();
     for (auto window : windows) if (window) {
@@ -168,6 +168,7 @@ void OpenWithApplication::displayConfigurationChanged() {
 }
 
 bool OpenWithApplication::notify(QObject* receiver, QEvent* event) {
+    bool changing_window_screen = false;
     if (event->type() == QEvent::ScreenChangeInternal
 #if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
         || event->type() == QEvent::DevicePixelRatioChange
@@ -182,8 +183,19 @@ bool OpenWithApplication::notify(QObject* receiver, QEvent* event) {
         // Qt also sends these events when assigning a screen to a NEW window.
         // There is no old presented framebuffer to retire in that case.
         if (handle && std::any_of(exposed_windows_.begin(), exposed_windows_.end(),
-                [handle](const auto& exposed) { return exposed == handle; }))
-            displayConfigurationChanged();
+                [handle](const auto& exposed) { return exposed == handle; })) {
+            // Moving between connected monitors only invalidates this window's
+            // old frame. Guard Qt's synchronous repaint, then redraw as soon as
+            // screen/DPI bookkeeping is complete. Do not impose the hardware
+            // reconfiguration settle delay on an ordinary window move.
+            changing_window_screen = true;
+            ++pending_screen_changes_;
+            for (auto window : topLevelWidgets())
+                if (window->windowHandle() == handle) suspendWindow(window);
+            // A real sleep/topology transition still needs to settle, including
+            // any screen/DPI events delivered after the native notification.
+            if (rendering_suspended_) scheduleRenderingResume();
+        }
     }
     const QPointer<QWindow> expose_handle = event->type() == QEvent::Expose
         ? qobject_cast<QWindow*>(receiver) : nullptr;
@@ -204,6 +216,14 @@ bool OpenWithApplication::notify(QObject* receiver, QEvent* event) {
         }
     }
     const bool handled = QApplication::notify(receiver, event);
+    if (changing_window_screen) {
+        // The caller of this event may still synchronously flush Qt's backing
+        // store. Resume on the next event-loop turn, after that stack unwinds.
+        QTimer::singleShot(0, this, [this] {
+            --pending_screen_changes_;
+            refreshWindowPresentation();
+        });
+    }
     if (expose_handle) {
         if (auto handle = expose_handle.data(); handle->isExposed()) {
             exposed_windows_.erase(std::remove_if(exposed_windows_.begin(), exposed_windows_.end(),

@@ -25,6 +25,7 @@ private:
     bool display_sleeping_ = false;
     bool display_reconfiguring_ = false;
     QTimer resume_rendering_;
+    int pending_screen_changes_ = 0;
     std::vector<QPointer<QWidget>> suspended_windows_;
     std::vector<QPointer<QWindow>> exposed_windows_;
     void suspendWindow(QWidget* window);
