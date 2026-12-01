@@ -3950,10 +3950,11 @@ void PdfLibraryIndex::run() {
 
 LibrarySelector::LibrarySelector(bool fuzzy, std::function<void(QString)> on_done, MainWidget* pane, QString root, bool contents) :
     DocumentPicker(contents ? "Search PDF contents" : "PDF library", fuzzy, pane, {}, std::move(on_done)), contents_(contents) {
-    content_results_ = contents;
+    update_search_mode();
     search_timer_.setSingleShot(true); search_timer_.setInterval(220);
     connect(&search_timer_, &QTimer::timeout, this, [this]{ search_contents(); });
     content_worker_.search_ready = [this](QList<PdfContentHit> hits, int done, int total, bool finished, int failures) {
+        if (!contents_) return;
         const auto current = abstract_item_view->currentIndex();
         const QString selected = current.isValid() ? entries_[current.data(PickerEntryRole).toInt()].value : QString();
         for (const auto& hit : hits) {
@@ -3982,7 +3983,6 @@ LibrarySelector::LibrarySelector(bool fuzzy, std::function<void(QString)> on_don
     // Multiple roots need unambiguous folder labels rather than unrelated relative paths.
     location_ = roots_.size() == 1 ? roots_.front() : QString();
     show_folders_ = true;
-    line_edit->setPlaceholderText(contents_ ? "Search text inside library PDFs…" : "Search library filenames, titles or folders…");
     auto index = PdfLibraryIndex::instance();
     connect(index, &PdfLibraryIndex::scanned, this,
         [this](const QString& root, const QStringList& paths, const QString& version, const QString& error) {
@@ -3999,6 +3999,34 @@ LibrarySelector::LibrarySelector(bool fuzzy, std::function<void(QString)> on_don
     connect(&rescan_timer_, &QTimer::timeout, this, [this]() { if (isVisible()) refresh(); });
     rescan_timer_.start();
     refresh();
+}
+void LibrarySelector::update_search_mode() {
+    content_results_ = contents_;
+    set_search_heading(contents_ ? "PDF library | Contents (phrase) · Tab: Files" : "PDF library | Files · Tab: Contents");
+    line_edit->setPlaceholderText(contents_ ? "Exact phrase in PDF text (spaces allowed)…" : "Search library filenames, titles or folders…");
+}
+void LibrarySelector::toggle_search_mode() {
+    search_timer_.stop();
+    content_worker_.cancel();
+    contents_ = !contents_;
+    update_search_mode();
+    search_status_.clear();
+    // Content hits carry a matching page. Do not reuse those records when
+    // returning to filename search, or opening a file would jump to an old hit.
+    set_entries({});
+    apply_snapshots();
+}
+bool LibrarySelector::eventFilter(QObject* object, QEvent* event) {
+    if (object == line_edit && (event->type() == QEvent::ShortcutOverride ||
+        event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)) {
+        const auto key = static_cast<QKeyEvent*>(event);
+        if (key->key() == Qt::Key_Tab && key->modifiers() == Qt::NoModifier) {
+            if (event->type() == QEvent::KeyPress && !key->isAutoRepeat()) toggle_search_mode();
+            event->accept();
+            return true;
+        }
+    }
+    return DocumentPicker::eventFilter(object, event);
 }
 void LibrarySelector::refresh() {
     for (const auto& root : roots_) PdfLibraryIndex::instance()->request(root);
@@ -4036,11 +4064,15 @@ void LibrarySelector::apply_snapshots() {
 bool LibrarySelector::on_text_change(const QString& text) {
     if (!contents_) return DocumentPicker::on_text_change(text);
     content_worker_.cancel();
+    search_status_.clear();
     empty_message_ = text.trimmed().isEmpty() ? "Type a phrase to search PDF contents" : "Searching PDF text…";
     set_entries({}); search_timer_.start(); return true;
 }
 void LibrarySelector::search_contents() {
     if (!contents_) return;
+    search_timer_.stop();
+    content_worker_.cancel();
+    search_status_.clear();
     set_entries({});
     empty_message_ = line_edit->text().trimmed().isEmpty() ? "Type a phrase to search PDF contents" : "Searching PDF text…";
     rebuild_results();

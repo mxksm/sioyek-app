@@ -268,6 +268,12 @@ scans need text recognition or title metadata to match by title.
 
 **Space F L** opens the library filename/title picker. **Space F W**
 (`search_library_contents`) searches text throughout the same configured library.
+**Tab** switches either library picker between filename/title search and an
+exact phrase in PDF contents, keeping the query and Vim editing mode. The heading
+shows the active search type. Press **i** to type; spaces are part of the phrase,
+so `spectral sequence` matches those words together, not separately or fuzzily.
+Matching ignores case and normalizes spaces and line breaks.
+
 These are key sequences, pressed one after another. The companion configuration
 moves “go to mark” from Space to apostrophe to leave Space available as a prefix.
 

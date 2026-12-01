@@ -837,6 +837,7 @@ protected:
     QString empty_message_ = "No documents";
     QString search_status_;
     bool search_insert_mode() const;
+    void set_search_heading(const QString& text) { heading_->setText(text); }
     void set_entries(std::vector<DocumentPickerEntry> entries, const QString& selected = {});
     void rebuild_results(bool preserve_selection = false, QString selected = {});
     void update_geometry();
@@ -874,11 +875,14 @@ class LibrarySelector : public DocumentPicker {
     QTimer search_timer_;
     void apply_snapshots();
     void search_contents();
+    void update_search_mode();
+    void toggle_search_mode();
     bool on_text_change(const QString& text) override;
     void activate(const DocumentPickerEntry& entry) override;
 public:
     LibrarySelector(bool fuzzy, std::function<void(QString)> on_done, MainWidget* pane, QString root, bool contents = false);
     void refresh();
+    bool eventFilter(QObject* object, QEvent* event) override;
 };
 
 class FileSelector : public DocumentPicker {

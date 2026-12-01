@@ -140,6 +140,51 @@ static void run(){try{
     check(pane->doc()->get_path()==grouped.toStdWString() && pane->main_document_view->get_center_page_number()==1,"Enter opens the page currently shown in grouped search preview");
     pane->pop_current_widget();pane->setFocus();
 
+    // The same picker can switch from metadata to a literal content phrase.
+    const auto phraseRoot=root+"/phrase-search"; QDir().mkpath(phraseRoot);
+    pdf(phraseRoot+"/body.pdf", "A spectral sequence converges");
+    pdf(phraseRoot+"/wrapped.pdf", "A SPECTRAL\nsequence converges");
+    pdf(phraseRoot+"/spectral sequence.pdf", "sequence comes before spectral");
+    auto modes=new LibrarySelector(true,[](QString){},pane,phraseRoot);
+    pane->set_current_widget(modes);pane->show_current_widget();
+    auto modeEdit=modes->findChild<QLineEdit*>();
+    auto modeKey=[&](int code,QString text=QString()) {
+        QKeyEvent event(QEvent::KeyPress,code,Qt::NoModifier,text);
+        QApplication::sendEvent(modeEdit,&event);
+    };
+    auto modeHeading=[&]{return modes->findChild<QLabel*>()->text();};
+    wait([&]{return modes->get_view()->model()->rowCount()==3;});
+    modeKey(Qt::Key_Tab);
+    check(modeEdit->isReadOnly() && modeHeading().contains("Contents (phrase)"),
+          "Tab switches library to content search while retaining normal mode");
+    modeKey(Qt::Key_I,"i");
+    for(const auto c:QString("spectral sequence")) modeKey(c.toUpper().unicode(),QString(c));
+    check(modeEdit->text()=="spectral sequence", "literal spaces can be typed in content query");
+    wait([&]{return modes->get_view()->model()->rowCount()==2;});
+    settle(300);
+    check(modes->get_view()->model()->rowCount()==2,
+          "phrase matches adjacent words and line wraps, excluding filename-only and reordered matches");
+    auto phrasePreview=static_cast<PdfPickerPreview*>(modes->findChild<QWidget*>("pdfPickerPreview"));
+    wait([&]{return !phrasePreview->is_loading();});
+    check(phrasePreview->current_page()==1, "switched content mode previews the matching page");
+    const int cursor=modeEdit->cursorPosition();
+    modeKey(Qt::Key_Tab);
+    check(!modeEdit->isReadOnly() && modeEdit->text()=="spectral sequence" && modeEdit->cursorPosition()==cursor,
+          "Tab preserves insert mode, query and cursor");
+    wait([&]{return modes->get_view()->model()->rowCount()==1;});
+    check(modes->get_view()->model()->index(0,0).data().toString()=="spectral sequence.pdf",
+          "switching back restores filename search without leaking content results");
+    wait([&]{return !phrasePreview->is_loading();});
+    check(phrasePreview->current_page()==0, "filename mode does not retain the prior content hit's page");
+    modeKey(Qt::Key_Tab);modeKey(Qt::Key_Tab); // Cancel a search before its queued replies arrive.
+    settle(500);
+    check(modeHeading().contains("Files ·") && modes->get_view()->model()->rowCount()==1,
+          "rapid toggling ignores cancelled content batches");
+    modeKey(Qt::Key_Tab);modeKey(Qt::Key_Escape);
+    check(modeEdit->isReadOnly() && modes->isVisible(), "Escape from insert returns to normal without closing");
+    pane->pop_current_widget();pane->setFocus();
+    qInfo("PASS: Tab search modes, typed spaces, phrase order, line breaks, preview page, Vim state and cancelled results");
+
     auto names=new LibrarySelector(false,[](QString){},pane,root);
     pane->set_current_widget(names);pane->show_current_widget();
     names->findChild<QLineEdit*>()->setText("Abstract algebra");
@@ -294,7 +339,7 @@ static void run(){try{
     key(Qt::Key_Space," ");key(Qt::Key_F,"f");key(Qt::Key_F,"f");settle();
     check(!pane->current_widget_stack.empty() && pane->current_widget_stack.back()->objectName()=="documentPicker","Space ff opens the library picker");pane->handle_escape();
     key(Qt::Key_Space," ");key(Qt::Key_F,"f");key(Qt::Key_W,"w");settle();
-    check(!pane->current_widget_stack.empty() && pane->current_widget_stack.back()->findChild<QLabel*>()->text()=="Search PDF contents","Space fw opens content search");pane->handle_escape();
+    check(!pane->current_widget_stack.empty() && pane->current_widget_stack.back()->findChild<QLabel*>()->text().contains("Contents (phrase)"),"Space fw opens content search");pane->handle_escape();
     qInfo("PASS: grouped file results, all match highlights, prefetched previews, Control-L/D, contents/cache/cancellation, highlighted PDF preview, lasso move/scale, ink registers/cut/paste/undo/save and linked split navigation");result=0;QCoreApplication::exit(0);
 }catch(const std::exception& e){qCritical("FAIL: %s",e.what());QCoreApplication::exit(1);}}
 static void schedule(){QTimer::singleShot(1200,qApp,run);}Q_COREAPP_STARTUP_FUNCTION(schedule)
