@@ -704,6 +704,7 @@ private:
     QStringList string_elements;
     QPointer<MainWidget> main_widget;
     QLabel* heading_ = nullptr;
+    QLabel* search_mode_hint_ = nullptr;
     std::unique_ptr<PickerVimEditor> vim_editor_;
     QLabel* mode_label_ = nullptr;
     QLabel* detail_ = nullptr;
@@ -813,6 +814,7 @@ class DocumentPicker : public BaseSelectorWidget, public ConfigFileChangeListene
     QStandardItemModel* model_;
     PdfPickerPreview* preview_ = nullptr;
     QLabel* heading_;
+    QLabel* search_mode_hint_;
     QLabel* mode_label_;
     QLabel* detail_;
     std::unique_ptr<PickerVimEditor> vim_editor_;
@@ -839,7 +841,11 @@ protected:
     QString empty_message_ = "No documents";
     QString search_status_;
     bool search_insert_mode() const;
-    void set_search_heading(const QString& text) { heading_->setText(text); }
+    void set_search_heading(const QString& text, const QString& hint = {}) {
+        heading_->setText(text);
+        search_mode_hint_->setText(hint);
+        search_mode_hint_->setVisible(!hint.isEmpty());
+    }
     void set_entries(std::vector<DocumentPickerEntry> entries, const QString& selected = {});
     void rebuild_results(bool preserve_selection = false, QString selected = {});
     void update_geometry();

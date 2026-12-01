@@ -39,6 +39,8 @@ extern std::wstring DEFAULT_OPEN_FILE_PATH;
 extern float DARK_MODE_CONTRAST;
 extern float BACKGROUND_COLOR[3];
 extern float UI_SELECTED_TEXT_COLOR[3];
+extern float UI_TEXT_COLOR[3];
+extern float UI_BACKGROUND_COLOR[3];
 extern bool RULER_MODE;
 extern float VISUAL_MARK_NEXT_PAGE_FRACTION;
 extern float VISUAL_MARK_NEXT_PAGE_THRESHOLD;
@@ -1658,13 +1660,26 @@ private:
 };
 
 namespace {
+QLabel* make_search_mode_hint(QWidget* parent, const QString& text = {}) {
+    auto hint = new QLabel(text, parent);
+    hint->setObjectName("searchModeHint");
+    auto font = parent->font(); font.setPointSize(10); font.setBold(false);
+    hint->setFont(font);
+    hint->setVisible(!text.isEmpty());
+    return hint;
+}
 QString floating_selector_stylesheet(const QString& panel, const QString& view) {
+    const auto muted = get_color_qml_string(
+        UI_TEXT_COLOR[0] * 0.75f + UI_BACKGROUND_COLOR[0] * 0.25f,
+        UI_TEXT_COLOR[1] * 0.75f + UI_BACKGROUND_COLOR[1] * 0.25f,
+        UI_TEXT_COLOR[2] * 0.75f + UI_BACKGROUND_COLOR[2] * 0.25f);
     return QString(
         "QWidget#%1, QWidget#%1 QLabel, %2#%1List { %3 border-radius: 0; }"
         "QLineEdit#%1Search { %3 padding: 6px 8px; border: 1px solid palette(mid); border-radius: 0; }"
         "%2#%1List { outline: none; }"
-        "%2#%1List::item:selected { %4 }")
-        .arg(panel, view, get_ui_stylesheet(true), get_selected_stylesheet(true));
+        "%2#%1List::item:selected { %4 }"
+        "QWidget#%1 QLabel#searchModeHint { color: %5; }")
+        .arg(panel, view, get_ui_stylesheet(true), get_selected_stylesheet(true), muted);
 }
 class CheatsheetSearchEdit : public QLineEdit {
 public:
@@ -2105,7 +2120,9 @@ CommandSelector::CommandSelector(bool is_fuzzy, std::function<void(std::string, 
     auto header_layout = new QHBoxLayout(header);
     header_layout->setContentsMargins(0, 0, 0, 0);
     mode_label_ = new QLabel(this);
-    header_layout->addWidget(heading_); header_layout->addStretch(); header_layout->addWidget(mode_label_);
+    search_mode_hint_ = make_search_mode_hint(this, "Tab → Search shortcuts");
+    header_layout->addWidget(heading_); header_layout->addWidget(search_mode_hint_);
+    header_layout->addStretch(); header_layout->addWidget(mode_label_);
     layout->insertWidget(0, header);
     detail_ = new QLabel(this); detail_->setTextFormat(Qt::PlainText);
     detail_->setMinimumWidth(0); layout->addWidget(detail_);
@@ -2152,6 +2169,7 @@ void CommandSelector::toggle_shortcut_search() {
     line_edit->setProperty("recordingShortcut", shortcut_search_);
     if (shortcut_search_) name_query_ = line_edit->text();
     heading_->setText(shortcut_search_ ? "Search shortcuts" : "Search commands");
+    search_mode_hint_->setText(shortcut_search_ ? "Tab → Search commands" : "Tab → Search shortcuts");
     line_edit->setClearButtonEnabled(!shortcut_search_);
     line_edit->setReadOnly(shortcut_search_ || !vim_editor_->inserting());
     line_edit->setPlaceholderText(shortcut_search_ ? "Press shortcut keys…  ↑/↓ select · Enter run · Backspace erase" : "Search commands or enter a page number…");
@@ -3583,7 +3601,9 @@ DocumentPicker::DocumentPicker(QString heading, bool fuzzy, MainWidget* pane,
     mode_label_->setAccessibleName("Search editing mode");
     QFont mode_font = text_font; mode_font.setPointSize(10); mode_label_->setFont(mode_font);
     auto heading_row = new QHBoxLayout();
-    heading_row->addWidget(heading_); heading_row->addStretch(); heading_row->addWidget(mode_label_);
+    search_mode_hint_ = make_search_mode_hint(this);
+    heading_row->addWidget(heading_); heading_row->addWidget(search_mode_hint_);
+    heading_row->addStretch(); heading_row->addWidget(mode_label_);
     layout->insertLayout(0, heading_row);
     detail_ = new QLabel(this); detail_->setObjectName("documentPickerDetail"); detail_->setTextFormat(Qt::PlainText); detail_->setMinimumWidth(0);
     layout->addWidget(detail_);
@@ -4012,7 +4032,8 @@ LibrarySelector::LibrarySelector(bool fuzzy, std::function<void(QString)> on_don
 void LibrarySelector::update_search_mode() {
     content_results_ = contents_;
     fuzzy_preview_ = !exact_matching_;
-    set_search_heading(exact_matching_ ? "Exact matching" : "Fuzzy matching");
+    set_search_heading(exact_matching_ ? "Exact matching" : "Fuzzy matching",
+        exact_matching_ ? "Tab → Fuzzy matching" : "Tab → Exact matching");
     line_edit->setPlaceholderText(contents_ ? "Search PDF contents…" : "Search filenames, titles or folders…");
 }
 void LibrarySelector::toggle_search_mode() {
