@@ -80,6 +80,12 @@ static void run(){try{
         check(preview.hits.size()==1,"preview highlights only the surrounded word, not the or there");
         rendered=false;worker.preview(embedded,1," he ");wait([&]{return rendered;});
         check(preview.hits.empty(),"preview does not highlight substring matches for a spaced query");
+        done=false;hits.clear();worker.search({spaced,embedded},"therre",false);wait([&]{return done;});
+        check(hits.size()==1 && hits[0].path==spaced,"fuzzy contents tolerate a typo in a word");
+        rendered=false;worker.preview(spaced,1,"therre",false);wait([&]{return rendered;});
+        check(!preview.hits.empty(),"fuzzy preview highlights the actual word matching a typo");
+        done=false;hits.clear();worker.search({spaced,embedded},"therre",true);wait([&]{return done;});
+        check(hits.empty(),"exact contents do not accept the fuzzy typo");
         qInfo("PASS: meaningful query edge spaces, cached extraction, preview cache and exact highlights");
     }
     {
@@ -166,12 +172,12 @@ static void run(){try{
     check(pane->doc()->get_path()==grouped.toStdWString() && pane->main_document_view->get_center_page_number()==1,"Enter opens the page currently shown in grouped search preview");
     pane->pop_current_widget();pane->setFocus();
 
-    // The same picker can switch from metadata to a literal content phrase.
+    // Tab changes matching style without changing the content search scope.
     const auto phraseRoot=root+"/phrase-search"; QDir().mkpath(phraseRoot);
     pdf(phraseRoot+"/body.pdf", "A spectral sequence converges");
     pdf(phraseRoot+"/wrapped.pdf", "A SPECTRAL\nsequence converges");
     pdf(phraseRoot+"/spectral sequence.pdf", "sequence comes before spectral");
-    auto modes=new LibrarySelector(true,[](QString){},pane,phraseRoot);
+    auto modes=new LibrarySelector(true,[](QString){},pane,phraseRoot,true);
     pane->set_current_widget(modes);pane->show_current_widget();
     auto modeEdit=modes->findChild<QLineEdit*>();
     auto modeKey=[&](int code,QString text=QString()) {
@@ -179,10 +185,10 @@ static void run(){try{
         QApplication::sendEvent(modeEdit,&event);
     };
     auto modeHeading=[&]{return modes->findChild<QLabel*>()->text();};
-    wait([&]{return modes->get_view()->model()->rowCount()==3;});
+    check(modeHeading()=="Fuzzy matching", "content search defaults to fuzzy matching");
     modeKey(Qt::Key_Tab);
-    check(modeEdit->isReadOnly() && modeHeading().contains("Contents (phrase)"),
-          "Tab switches library to content search while retaining normal mode");
+    check(modeEdit->isReadOnly() && modeHeading()=="Exact matching",
+          "Tab switches to exact matching while retaining normal mode");
     modeKey(Qt::Key_I,"i");
     for(const auto c:QString("spectral sequence")) modeKey(c.toUpper().unicode(),QString(c));
     check(modeEdit->text()=="spectral sequence", "literal spaces can be typed in content query");
@@ -197,19 +203,30 @@ static void run(){try{
     modeKey(Qt::Key_Tab);
     check(!modeEdit->isReadOnly() && modeEdit->text()=="spectral sequence" && modeEdit->cursorPosition()==cursor,
           "Tab preserves insert mode, query and cursor");
-    wait([&]{return modes->get_view()->model()->rowCount()==1;});
-    check(modes->get_view()->model()->index(0,0).data().toString()=="spectral sequence.pdf",
-          "switching back restores filename search without leaking content results");
+    wait([&]{return modes->get_view()->model()->rowCount()==3;});
+    check(modeHeading()=="Fuzzy matching", "switching back restores fuzzy contents, including reordered words");
     wait([&]{return !phrasePreview->is_loading();});
-    check(phrasePreview->current_page()==0, "filename mode does not retain the prior content hit's page");
+    check(phrasePreview->current_page()==1, "both modes still search PDF contents and preview a matching page");
     modeKey(Qt::Key_Tab);modeKey(Qt::Key_Tab); // Cancel a search before its queued replies arrive.
     settle(500);
-    check(modeHeading().contains("Files ·") && modes->get_view()->model()->rowCount()==1,
+    check(modeHeading()=="Fuzzy matching" && modes->get_view()->model()->rowCount()==3,
           "rapid toggling ignores cancelled content batches");
     modeKey(Qt::Key_Tab);modeKey(Qt::Key_Escape);
     check(modeEdit->isReadOnly() && modes->isVisible(), "Escape from insert returns to normal without closing");
     pane->pop_current_widget();pane->setFocus();
     qInfo("PASS: Tab search modes, typed spaces, phrase order, line breaks, preview page, Vim state and cancelled results");
+
+    auto fileModes=new LibrarySelector(true,[](QString){},pane,phraseRoot);
+    pane->set_current_widget(fileModes);pane->show_current_widget();
+    auto fileEdit=fileModes->findChild<QLineEdit*>();fileEdit->setText("sequence spectral");
+    wait([&]{return fileModes->get_view()->model()->rowCount()==1;});
+    check(fileModes->findChild<QLabel*>()->text()=="Fuzzy matching", "file search also defaults to fuzzy");
+    QKeyEvent tab(QEvent::KeyPress,Qt::Key_Tab,Qt::NoModifier);QApplication::sendEvent(fileEdit,&tab);
+    check(fileModes->findChild<QLabel*>()->text()=="Exact matching" && fileModes->get_view()->model()->rowCount()==0,
+          "exact filename matching requires the literal phrase order");
+    fileEdit->setText("spectral sequence");
+    check(fileModes->get_view()->model()->rowCount()==1,"exact filename search retains its scope");
+    pane->pop_current_widget();pane->setFocus();
 
     auto names=new LibrarySelector(false,[](QString){},pane,root);
     pane->set_current_widget(names);pane->show_current_widget();
@@ -365,7 +382,7 @@ static void run(){try{
     key(Qt::Key_Space," ");key(Qt::Key_F,"f");key(Qt::Key_F,"f");settle();
     check(!pane->current_widget_stack.empty() && pane->current_widget_stack.back()->objectName()=="documentPicker","Space ff opens the library picker");pane->handle_escape();
     key(Qt::Key_Space," ");key(Qt::Key_F,"f");key(Qt::Key_W,"w");settle();
-    check(!pane->current_widget_stack.empty() && pane->current_widget_stack.back()->findChild<QLabel*>()->text().contains("Contents (phrase)"),"Space fw opens content search");pane->handle_escape();
+    check(!pane->current_widget_stack.empty() && pane->current_widget_stack.back()->findChild<QLabel*>()->text()=="Fuzzy matching","Space fw opens content search");pane->handle_escape();
     qInfo("PASS: grouped file results, all match highlights, prefetched previews, Control-L/D, contents/cache/cancellation, highlighted PDF preview, lasso move/scale, ink registers/cut/paste/undo/save and linked split navigation");result=0;QCoreApplication::exit(0);
 }catch(const std::exception& e){qCritical("FAIL: %s",e.what());QCoreApplication::exit(1);}}
 static void schedule(){QTimer::singleShot(1200,qApp,run);}Q_COREAPP_STARTUP_FUNCTION(schedule)

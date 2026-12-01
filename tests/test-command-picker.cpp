@@ -178,10 +178,13 @@ static void test_shortcut_search(MainWidget* pane) {
         return picker;
     };
     auto picker=show(); auto edit=picker->findChild<QLineEdit*>();
+    check(picker->findChild<QLabel*>("commandPickerHeading")->text()=="Search commands", "command search heading is concise and explicit");
     auto count=[&]() { return picker->get_view()->model()->rowCount(); };
     auto name=[&](int row=0) { return picker->get_view()->model()->index(row,0).data().toString(); };
     edit->setText("theme");
-    key(Qt::Key_Tab); check(count()==13 && edit->text().isEmpty(),"shortcut mode lists only bound commands");
+    key(Qt::Key_Tab);
+    check(picker->findChild<QLabel*>("commandPickerHeading")->text()=="Search shortcuts", "shortcut search heading is concise and explicit");
+    check(count()==13 && edit->text().isEmpty(),"shortcut mode lists only bound commands");
     const auto before=pane->main_document_view->get_offset_y();
     key(Qt::Key_Space," ");
     check(count()==6 && edit->text()=="Space","Space alone filters actual Space bindings");

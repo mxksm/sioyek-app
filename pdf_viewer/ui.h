@@ -834,6 +834,8 @@ protected:
     bool document_entries_ = true;
     QString non_document_kind_;
     bool content_results_ = false;
+    bool exact_matching_ = false;
+    bool fuzzy_preview_ = false;
     QString empty_message_ = "No documents";
     QString search_status_;
     bool search_insert_mode() const;

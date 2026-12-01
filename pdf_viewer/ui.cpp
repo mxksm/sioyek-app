@@ -1,3 +1,4 @@
+#include "pdf_search_matching.h"
 #include <QScrollBar>
 #include <QHideEvent>
 #include "mupdf_locks.h"
@@ -2097,7 +2098,8 @@ CommandSelector::CommandSelector(bool is_fuzzy, std::function<void(std::string, 
     line_edit->setClearButtonEnabled(true); line_edit->setMinimumHeight(34);
     auto layout = static_cast<QVBoxLayout*>(this->layout());
     layout->setContentsMargins(14, 12, 14, 12); layout->setSpacing(8);
-    heading_ = new QLabel("Shortcuts & commands · Tab: search keys", this);
+    heading_ = new QLabel("Search commands", this);
+    heading_->setObjectName("commandPickerHeading");
     QFont bold = text_font; bold.setBold(true); heading_->setFont(bold);
     auto header = new QWidget(this);
     auto header_layout = new QHBoxLayout(header);
@@ -2149,7 +2151,7 @@ void CommandSelector::toggle_shortcut_search() {
     shortcut_search_ = !shortcut_search_;
     line_edit->setProperty("recordingShortcut", shortcut_search_);
     if (shortcut_search_) name_query_ = line_edit->text();
-    heading_->setText(shortcut_search_ ? "Search shortcuts · Tab: search names" : "Shortcuts & commands · Tab: search keys");
+    heading_->setText(shortcut_search_ ? "Search shortcuts" : "Search commands");
     line_edit->setClearButtonEnabled(!shortcut_search_);
     line_edit->setReadOnly(shortcut_search_ || !vim_editor_->inserting());
     line_edit->setPlaceholderText(shortcut_search_ ? "Press shortcut keys…  ↑/↓ select · Enter run · Backspace erase" : "Search commands or enter a page number…");
@@ -3661,7 +3663,14 @@ void DocumentPicker::rebuild_results(bool preserve_selection, QString selected) 
     const QString query = search_key(line_edit->text());
     std::vector<std::pair<int, int>> matches;
     for (int i = 0; i < int(entries_.size()); ++i) {
-        const int score = content_results_ ? 1 : document_match(entries_[i], query, fuzzy_);
+        const auto& entry = entries_[i];
+        int score = content_results_ ? 1 : document_match(entry, query, fuzzy_);
+        if (!content_results_ && exact_matching_) {
+            const auto phrase = normalized_pdf_phrase(line_edit->text());
+            score = phrase.isEmpty() || normalized_pdf_phrase(entry.path).contains(phrase,Qt::CaseInsensitive) ||
+                normalized_pdf_phrase(entry.title).contains(phrase,Qt::CaseInsensitive) ||
+                normalized_pdf_phrase(entry.words).contains(phrase,Qt::CaseInsensitive);
+        }
         if (score) matches.push_back({i, score});
     }
     std::stable_sort(matches.begin(), matches.end(), [](auto a, auto b) { return a.second > b.second; });
@@ -3737,7 +3746,7 @@ void DocumentPicker::update_detail() {
     if (preview_) {
         if (index.isValid()) {
             const auto& entry = entries_[index.data(PickerEntryRole).toInt()];
-            preview_->select(entry.directory ? QString() : entry.path, std::max(0,entry.page), line_edit->text(),entry.matching_pages);
+            preview_->select(entry.directory ? QString() : entry.path, std::max(0,entry.page), line_edit->text(),entry.matching_pages,!fuzzy_preview_);
             QList<PdfPreviewTarget> nearby;
             for(int distance=1;distance<=2;++distance) for(int direction:{1,-1}) {
                 const auto neighbor=proxy_model->index(index.row()+direction*distance,0);
@@ -4002,19 +4011,19 @@ LibrarySelector::LibrarySelector(bool fuzzy, std::function<void(QString)> on_don
 }
 void LibrarySelector::update_search_mode() {
     content_results_ = contents_;
-    set_search_heading(contents_ ? "PDF library | Contents (phrase) · Tab: Files" : "PDF library | Files · Tab: Contents");
-    line_edit->setPlaceholderText(contents_ ? "Exact phrase in PDF text (spaces allowed)…" : "Search library filenames, titles or folders…");
+    fuzzy_preview_ = !exact_matching_;
+    set_search_heading(exact_matching_ ? "Exact matching" : "Fuzzy matching");
+    line_edit->setPlaceholderText(contents_ ? "Search PDF contents…" : "Search filenames, titles or folders…");
 }
 void LibrarySelector::toggle_search_mode() {
     search_timer_.stop();
     content_worker_.cancel();
-    contents_ = !contents_;
+    exact_matching_ = !exact_matching_;
     update_search_mode();
     search_status_.clear();
-    // Content hits carry a matching page. Do not reuse those records when
-    // returning to filename search, or opening a file would jump to an old hit.
-    set_entries({});
-    apply_snapshots();
+    // Keep the same search scope; only its matching rule changes.
+    if (contents_) search_contents();
+    else rebuild_results();
 }
 bool LibrarySelector::eventFilter(QObject* object, QEvent* event) {
     if (object == line_edit && (event->type() == QEvent::ShortcutOverride ||
@@ -4076,7 +4085,7 @@ void LibrarySelector::search_contents() {
     set_entries({});
     empty_message_ = line_edit->text().trimmed().isEmpty() ? "Type a phrase to search PDF contents" : "Searching PDF text…";
     rebuild_results();
-    content_worker_.search(all_paths_, line_edit->text());
+    content_worker_.search(all_paths_, line_edit->text(), exact_matching_);
 }
 void LibrarySelector::activate(const DocumentPickerEntry& entry) {
     const auto preview=findChild<QWidget*>("pdfPickerPreview");

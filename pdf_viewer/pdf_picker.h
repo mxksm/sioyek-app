@@ -22,7 +22,7 @@ struct PdfPreviewResult { QImage image; QList<QRectF> hits; int page = 0, pages 
 
 // Each worker owns its MuPDF context. Only images and strings cross to the UI.
 class PdfPickerWorker : public QObject {
-    struct Job { QString path, query; QStringList paths; int page = 0; bool search = false; quint64 generation = 0; };
+    struct Job { QString path, query; QStringList paths; int page = 0; bool search = false; quint64 generation = 0; bool exact = true; };
     std::mutex mutex_;
     std::condition_variable ready_;
     std::optional<Job> pending_;
@@ -36,8 +36,8 @@ public:
     std::function<void(QList<PdfContentHit>, int, int, bool, int)> search_ready;
     explicit PdfPickerWorker(QObject* parent = nullptr);
     ~PdfPickerWorker();
-    void preview(QString path, int page, QString query);
-    void search(QStringList paths, QString query);
+    void preview(QString path, int page, QString query, bool exact = true);
+    void search(QStringList paths, QString query, bool exact = true);
     void cancel();
 };
 
@@ -66,20 +66,21 @@ class PdfPickerPreview : public QWidget {
     std::deque<PdfPreviewTarget> prefetch_queue_;
     int page_ = 0;
     bool loading_ = false;
+    bool exact_ = true;
     void request();
     void remember(const QString& key, const PdfPreviewResult& result);
     void schedule_prefetch();
     void prefetch_next();
 public:
     explicit PdfPickerPreview(QWidget* parent, PdfViewOpenGLWidget* reader = nullptr);
-    void select(QString path, int page, QString query, QList<int> matching_pages = {});
+    void select(QString path, int page, QString query, QList<int> matching_pages = {}, bool exact = true);
     void prefetch(QList<PdfPreviewTarget> neighbors);
     void change_page(int delta);
     void change_match(int delta);
     int current_page() const { return page_; }
     bool is_loading() const { return loading_; }
     bool has_preview() const { return !result_.image.isNull(); }
-    bool is_cached(const QString& path, int page, const QString& query) const;
+    bool is_cached(const QString& path, int page, const QString& query, bool exact = true) const;
     int cached_kib() const { return cache_.totalCost(); }
     void paintEvent(QPaintEvent*) override;
 };

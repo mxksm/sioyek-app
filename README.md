@@ -268,11 +268,12 @@ scans need text recognition or title metadata to match by title.
 
 **Space F L** opens the library filename/title picker. **Space F W**
 (`search_library_contents`) searches text throughout the same configured library.
-**Tab** switches either library picker between filename/title search and an
-exact phrase in PDF contents, keeping the query and Vim editing mode. The heading
-shows the active search type. Press **i** to type; spaces are part of the phrase,
-so `spectral sequence` matches those words together, not separately or fuzzily.
-Matching ignores case and normalizes spaces and line breaks.
+Both open in **Fuzzy matching**. **Tab** switches to **Exact matching** and back,
+keeping your query and Vim mode. The search scope stays the same: files/titles
+for Space F L, PDF contents for Space F W. Fuzzy matching accepts words in any
+order and small typos; exact matching requires the literal phrase, including
+leading and trailing spaces. Both ignore case and normalize PDF whitespace.
+Press **i** to type.
 
 These are key sequences, pressed one after another. The companion configuration
 moves “go to mark” from Space to apostrophe to leave Space available as a prefix.
@@ -295,7 +296,7 @@ are bounded and invalidate when the PDF changes.
 Recent and folder pickers also have previews. All retain the normal-mode search
 editing and result navigation described below.
 
-Content search matches a case-insensitive literal phrase, allowing normalized
+Exact content search matches a case-insensitive literal phrase, allowing normalized
 whitespace. Leading and trailing spaces are meaningful: ` he `
 requires spaces around `he`, so it does not match inside `the`. Results contain one row per PDF, with its number of matching pages.
 The first search extracts text in the background; compressed text caches under
@@ -450,7 +451,7 @@ can be undone with `u`.
 as Space F F: `i` to search, `j` / `k` to navigate, `gg` / `G` for the first / last
 result, and `yy` to copy the selected command name. Escape returns to normal
 mode, then closes the list; Enter runs the selected command in either mode.
-Press **Tab** inside `:` to search by shortcut instead of command name. Press the
+Press **Tab** inside `:` to switch between **Search commands** and **Search shortcuts**. Press the
 actual keys (including Space, Shift, Cmd, Ctrl, or Alt combinations); any ordered
 subset of a binding matches. For example, Space lists Space-prefixed actions,
 and Space then `f` narrows them to file actions. Press a modifier by itself to
