@@ -125,6 +125,8 @@ private:
     SearchCaseSensitivity last_search_case_ = SearchCaseSensitivity::CaseInsensitive;
     bool last_search_regex_ = false;
     std::optional<std::pair<int, int>> last_search_range_;
+    std::optional<SearchScope> last_search_scope_;
+    std::wstring last_search_document_;
     std::optional<std::pair<int, bool>> pending_search_resume_;
     int current_search_result_index = -1;
     // These helpers run with search_results_mutex held.
@@ -269,7 +271,7 @@ public:
     void render_overview(OverviewState overview);
     void render_page(int page_number, bool in_overview=false, ColorPalette forced_palette=ColorPalette::None, bool stencils_allowed=true);
     bool get_is_searching(float* prog);
-    void search_text(const std::wstring& text, SearchCaseSensitivity case_sensitive = SearchCaseSensitivity::CaseInsensitive, bool regex = false, std::optional<std::pair<int, int>> range = {});
+    void search_text(const std::wstring& text, SearchCaseSensitivity case_sensitive = SearchCaseSensitivity::CaseInsensitive, bool regex = false, std::optional<std::pair<int, int>> range = {}, std::optional<SearchScope> scope = {});
     void set_dark_mode(bool mode);
     void toggle_dark_mode();
     void set_custom_color_mode(bool mode);

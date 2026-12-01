@@ -995,7 +995,8 @@ void PdfViewOpenGLWidget::goto_search_result(int offset, bool overview) {
         return;
     }
     if (is_search_cancelled && offset != 0 && !last_search_text_.empty()) {
-        search_text(last_search_text_, last_search_case_, last_search_regex_, last_search_range_);
+        if (last_search_scope_ && last_search_document_ != doc()->get_path()) return;
+        search_text(last_search_text_, last_search_case_, last_search_regex_, last_search_range_, last_search_scope_);
         pending_search_resume_ = std::make_pair(offset, overview);
         finish_search_resume();
         return;
@@ -2060,7 +2061,7 @@ bool PdfViewOpenGLWidget::get_is_searching(float* prog) {
     return true;
 }
 
-void PdfViewOpenGLWidget::search_text(const std::wstring& text, SearchCaseSensitivity case_sensitive, bool regex, std::optional<std::pair<int, int>> range) {
+void PdfViewOpenGLWidget::search_text(const std::wstring& text, SearchCaseSensitivity case_sensitive, bool regex, std::optional<std::pair<int, int>> range, std::optional<SearchScope> scope) {
 
     cancel_search();
     if (!valid_document() || text.empty()) return;
@@ -2068,13 +2069,21 @@ void PdfViewOpenGLWidget::search_text(const std::wstring& text, SearchCaseSensit
     last_search_text_ = text;
     last_search_case_ = case_sensitive;
     last_search_regex_ = regex;
+    if (scope && !scope->ranges.empty()) {
+        const int first = scope->ranges.begin()->first + 1, last = scope->ranges.rbegin()->first + 1;
+        range = range ? std::make_pair(std::max(range->first, first), std::min(range->second, last)) : std::make_pair(first,last);
+    }
     last_search_range_ = range;
+    last_search_scope_ = scope;
+    last_search_document_ = doc()->get_path();
 
     int min_page = -1;
     int max_page = 2147483647;
     if (range.has_value()) {
-        min_page = range.value().first;
-        max_page = range.value().second;
+        // Search commands and renderer requests use one-based page numbers;
+        // the in-memory text index uses zero-based page numbers.
+        min_page = range.value().first - 1;
+        max_page = range.value().second - 1;
     }
 
     if (document_view->get_document()->is_super_fast_index_ready()) {
@@ -2087,6 +2096,7 @@ void PdfViewOpenGLWidget::search_text(const std::wstring& text, SearchCaseSensit
             else {
                 results = document_view->get_document()->search_text(text, case_sensitive, current_page, min_page, max_page);
             }
+            if (scope) std::erase_if(results, [&](const SearchResult& result) { return !scope->contains(result); });
             search_results = std::move(results);
             is_searching = false;
             is_search_cancelled = false;
@@ -2109,7 +2119,7 @@ void PdfViewOpenGLWidget::search_text(const std::wstring& text, SearchCaseSensit
                 &percent_done,
                 &is_searching,
                 &search_results_mutex,
-                range, search_cancelled_);
+                range, search_cancelled_, scope);
 
         }
     }

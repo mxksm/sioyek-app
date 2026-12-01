@@ -118,6 +118,8 @@ These are the macOS bindings supplied by the
 | Search library PDF names and titles | Space, F, L |
 | Search text inside library PDFs | Space, F, W |
 | Previous / next page in the picker preview | Ctrl+L / Ctrl+D |
+| Preview a numbered PDF link / close preview | Space, F, P / Esc |
+| Search within selected text or a rectangle | Space, / |
 | Go to a saved mark | Apostrophe, then the mark |
 | Remove the selected entry from recents, keeping the search text | Cmd+Delete |
 | Open the floating table of contents | `t` |
@@ -181,6 +183,16 @@ appears for 1.5 seconds after changing it. No full-width strip is reserved.
 
 After escaping a PDF search, `n` or `Shift+n` restores the last query and jumps
 to the next or previous match from the current reading position.
+
+**Space f p** labels visible PDF links just like `f`, but opens the chosen
+reference in a floating PDF preview. Type its number; with ten or more visible
+links, confirm with Enter. **Esc** closes the preview without moving the main
+view. External web links still use `f`.
+
+**Space /** searches only the current text selection. Without a selection, drag
+a rectangle around the area to search, then type the query. `n` / `Shift+n` stay
+within that area, including when restoring the query after Esc. Plain **/**
+always starts a whole-document search.
 
 `sb` (status badge) and `st` (tab bar) cycle **visible → hidden → automatic → visible**.
 The supplied configuration starts in automatic mode. Page changes reveal the badge;
@@ -455,7 +467,9 @@ Password prompts remain masked, ordinary input.
 Text annotations use a taller multiline editor. Enter adds a newline; `o` opens
 a line below in normal or visual mode, and Cmd+Enter saves. Drag anywhere on the panel outside its text fields to
 move the editor. Escape only returns to normal mode and never closes the note.
-Use `:wq` to save and close, or `:q` to discard and close. Discarding restores an
+Use `:wq` to save and close, or `:q` to discard and close.
+You can also use `;wq` and `;q` in normal mode. Outside text fields, `;`
+opens the same command picker as `:`. Both remain literal punctuation in insert mode. Discarding restores an
 existing note’s previous text or removes an unfinished new note.
 
 Selected text notes can be moved on the PDF: click a note once to select it

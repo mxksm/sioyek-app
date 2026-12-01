@@ -1555,6 +1555,62 @@ public:
 
 };
 
+class SearchSelectionCommand : public SearchCommand {
+    std::optional<SearchScope> scope;
+    bool saved_origin = false;
+public:
+    static inline const std::string cname = "search_selection";
+    static inline const std::string hname = "Search selected text or a rectangular region";
+    SearchSelectionCommand(MainWidget* w) : SearchCommand(w) {
+        if (!w->doc()) return;
+        const auto& selection = w->main_document_view->selected_character_rects;
+        if (!selection.empty()) {
+            std::vector<AbsoluteRect> regions;
+            merge_selected_character_rects(selection, regions, false);
+            scope = w->make_search_scope(regions);
+        } else if (auto rectangle = w->get_selected_rect_absolute()) {
+            scope = w->make_search_scope({*rectangle});
+        }
+    }
+    std::string get_name() override { return cname; }
+    std::string text_requirement_name() override { return "Search within selection"; }
+    std::wstring get_text_default_value() override { return L""; }
+    std::optional<Requirement> next_requirement(MainWidget* w) override {
+        if (!scope) return Requirement{RequirementType::Rect, "Search area: drag a rectangle"};
+        if (scope->ranges.empty()) return {};
+        return SearchCommand::next_requirement(w);
+    }
+    void set_rect_requirement(AbsoluteRect rect) override {
+        scope = widget->make_search_scope({rect});
+        widget->clear_selected_rect();
+        widget->set_rect_select_mode(false);
+    }
+    void pre_perform() override {
+        if (scope && !saved_origin) {
+            widget->clear_selected_text();
+            SearchCommand::pre_perform();
+            saved_origin = true;
+        }
+    }
+    void on_cancel() override {
+        widget->clear_selected_rect();
+        widget->set_rect_select_mode(false);
+        if (saved_origin) SearchCommand::on_cancel();
+        else Command::on_cancel();
+    }
+    void on_text_change(const QString& value) override {
+        if (scope && INCREMENTAL_SEARCH && widget->doc()->is_super_fast_index_ready())
+            widget->perform_search(value.toStdWString(), false, true, scope);
+    }
+    void perform() override {
+        if (!scope || scope->ranges.empty()) {
+            widget->show_error_message(L"No searchable text in the selected area");
+            return;
+        }
+        widget->perform_search(text.value(), false, false, scope);
+    }
+};
+
 class DownloadClipboardUrlCommand : public Command {
 public:
     static inline const std::string cname = "download_clipboard_url";
@@ -5349,14 +5405,25 @@ void KeyboardSelectPointCommand::set_symbol_requirement(char value) {
 class OverviewLinkCommand : public OpenLinkCommand {
 public:
     static inline const std::string cname = "overview_link";
-    static inline const std::string hname = "Overview to PDF links using keyboard";
+    static inline const std::string hname = "Preview a PDF link using keyboard";
     OverviewLinkCommand(MainWidget* w) : OpenLinkCommand(w) {};
 
-    void perform() {
+    std::optional<Requirement> next_requirement(MainWidget* w) override {
+        if (!w->num_visible_links()) return {};
+        return OpenLinkCommand::next_requirement(w);
+    }
+    void on_cancel() override {
+        widget->reset_highlight_links();
+        widget->clear_tag_prefix();
+        Command::on_cancel();
+    }
+
+    void perform() override {
+        if (!text) { widget->show_error_message(L"No PDF links visible on this page"); return; }
         widget->handle_overview_link(text.value());
     }
 
-    std::string get_name() {
+    std::string get_name() override {
         return cname;
     }
 };
@@ -7613,6 +7680,7 @@ CommandManager::CommandManager(ConfigManager* config_manager) {
     register_command<EditSelectedBookmarkCommand>();
     register_command<EditSelectedHighlightCommand>();
     register_command<SearchCommand>();
+    register_command<SearchSelectionCommand>();
     register_command<DownloadPaperWithUrlCommand>();
     register_command<DownloadClipboardUrlCommand>();
     register_command<ExecuteMacroCommand>();

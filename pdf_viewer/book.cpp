@@ -359,6 +359,14 @@ AbsoluteRect FreehandDrawing::bbox(){
     return res;
 }
 
+bool SearchScope::contains(const SearchResult& result) const {
+    auto page = ranges.find(result.page);
+    if (page == ranges.end()) return false;
+    for (const auto& [begin, end] : page->second)
+        if (result.begin_index_in_page >= begin && result.end_index_in_page <= end) return true;
+    return false;
+}
+
 void SearchResult::fill(Document* doc) {
     if (rects.size() == 0) {
         doc->fill_search_result(this);

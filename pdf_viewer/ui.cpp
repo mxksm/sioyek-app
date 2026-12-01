@@ -3498,7 +3498,8 @@ bool FloatingTextPrompt::eventFilter(QObject* object, QEvent* event) {
     }
     if (event->type() != QEvent::KeyPress) return false;
     auto key = static_cast<QKeyEvent*>(event);
-    if (note_mode_ && editor_ && editor_->label() == "NORMAL" && key->text() == ":") {
+    if (note_mode_ && editor_ && editor_->label() == "NORMAL" &&
+        (key->text() == ":" || key->text() == ";")) {
         note_command_->setText(":"); note_command_->show(); note_command_->setFocus();
         note_command_->setCursorPosition(1); return true;
     }

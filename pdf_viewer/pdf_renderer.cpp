@@ -149,7 +149,7 @@ void PdfRenderer::add_request(std::wstring document_path,
     bool* is_searching,
     std::mutex* mut,
     std::optional<std::pair<int, int>> range,
-    std::shared_ptr<std::atomic<bool>> cancelled) {
+    std::shared_ptr<std::atomic<bool>> cancelled, std::optional<SearchScope> scope) {
 
     //fz_document* doc = get_document_with_path(document_path);
     if (document_path.size() > 0) {
@@ -165,6 +165,7 @@ void PdfRenderer::add_request(std::wstring document_path,
         req.is_searching = is_searching;
         req.range = range;
         req.is_regex = is_regex;
+        req.scope = std::move(scope);
 
         search_request_mutex.lock();
         pending_search_request = req;
@@ -497,6 +498,7 @@ void PdfRenderer::run_search(int thread_index)
                     pr.page = i;
                 }
 
+                if (req.scope) std::erase_if(page_results, [&](const SearchResult& result) { return !req.scope->contains(result); });
                 if (!req.cancelled->load())
                     req.search_results->insert(req.search_results->end(), page_results.begin(), page_results.end());
                 if (!req.cancelled->load() && num_handled_pages % 16 == 0)

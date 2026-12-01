@@ -1,6 +1,7 @@
 #pragma once
 
 #include <vector>
+#include <map>
 #include <optional>
 #include <string>
 #include <variant>
@@ -274,6 +275,14 @@ struct SearchResult {
     int end_index_in_page;
 
     void fill(Document* doc);
+};
+
+
+// Immutable character intervals in the normalized per-page search index.
+// Shared by indexed and background search; no GUI/document pointers cross threads.
+struct SearchScope {
+    std::map<int, std::vector<std::pair<int, int>>> ranges;
+    bool contains(const SearchResult& result) const;
 };
 
 

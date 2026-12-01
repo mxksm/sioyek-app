@@ -53,6 +53,7 @@ struct SearchRequest {
     bool* is_searching = nullptr;
     std::optional<std::pair<int, int>> range;
     bool is_regex = false;
+    std::optional<SearchScope> scope;
 };
 
 struct RenderResponse {
@@ -165,7 +166,8 @@ public:
         std::mutex* mut,
         std::optional<std::pair<int,
         int>> range = {},
-        std::shared_ptr<std::atomic<bool>> cancelled = {});
+        std::shared_ptr<std::atomic<bool>> cancelled = {},
+        std::optional<SearchScope> scope = {});
 
     GLuint find_rendered_page(std::wstring path, int page, bool should_render_annotations, int index, int num_h_slices, int num_v_slices, float zoom_level, float display_scale, int* page_width, int* page_height);
     void begin_frame(QWidget* owner);

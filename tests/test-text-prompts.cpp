@@ -81,7 +81,8 @@ static void test(MainWidget* pane){
 
     check(prompt->isVisible() && note && note->isVisible() && !note->isReadOnly() && prompt->height()>200,"new annotation opens tall multiline editor in insert mode");
     test_prompt_drag(static_cast<FloatingTextPrompt*>(prompt),note);
-    type("First note");key(Qt::Key_Escape);type("02lxu");check(note->toPlainText()=="First note" && note->textCursor().position()==2,"multiline x undo restores original cursor");type("0V~");check(note->toPlainText()=="fIRST NOTE","annotation supports visual case toggle");type("u");key(Qt::Key_Return,{},Qt::ControlModifier);
+    type("First note;:");check(note->toPlainText()=="First note;:","semicolon and colon stay literal in note insert mode");
+    key(Qt::Key_Backspace);key(Qt::Key_Backspace);key(Qt::Key_Escape);type("02lxu");check(note->toPlainText()=="First note" && note->textCursor().position()==2,"multiline x undo restores original cursor");type("0V~");check(note->toPlainText()=="fIRST NOTE","annotation supports visual case toggle");type("u");key(Qt::Key_Return,{},Qt::ControlModifier);
     check(!prompt->isVisible() && pane->doc()->get_bookmarks().back().description==L"First note","typing immediately creates and saves annotation");
     type("sa");check(pane->is_waiting_for_symbol(),"sa offers annotation labels");
     type(QString::fromStdString(get_tags(pane->dv()->get_visible_bookmark_indices().size()).back()));
@@ -92,7 +93,7 @@ static void test(MainWidget* pane){
     type(" discarded");key(Qt::Key_Escape);check(prompt->isVisible() && note->isReadOnly(),"first Escape enters normal mode");
     key(Qt::Key_Escape);key(Qt::Key_Escape);
     check(prompt->isVisible() && note->isReadOnly(),"repeated Escape never closes an edited note");
-    type(":oops");key(Qt::Key_Return);check(prompt->isVisible(),"unknown ex command keeps editor open");
+    type(";oops");key(Qt::Key_Return);check(prompt->isVisible(),"unknown ex command keeps editor open");
     key(Qt::Key_Escape);check(prompt->isVisible() && pane->tab_owner()->focusWidget()==note,"Escape cancels ex command only");
     type(":q");key(Qt::Key_Return);
     check(!prompt->isVisible() && pane->doc()->get_bookmarks().back().description==L"First note revised",":q restores existing note text");
@@ -118,10 +119,10 @@ static void test(MainWidget* pane){
     pane->setFocus();pane->handle_escape();settle();
     check(prompt->isVisible(),"Escape outside editor also protects unsaved note");
     check(prompt->findChildren<QPushButton*>().empty(),"note has no confirmation buttons");
-    type(":wq");
+    type(";wq");
     pane->tab_owner()->grab().save("/tmp/sioyek-note-ex-command.png");
     key(Qt::Key_Return);
-    check(!prompt->isVisible() && pane->doc()->get_bookmarks().back().description==L"fIRst note revised\nnew line",":wq saves multiline note using keyboard");
+    check(!prompt->isVisible() && pane->doc()->get_bookmarks().back().description==L"fIRst note revised\nnew line",";wq saves multiline note using keyboard");
     for(const auto& command:{"rename","save_workspace","goto_page_with_page_number","search"}){
         pane->advance_command(pane->command_manager->get_command_with_name(pane,command));settle();
         check(prompt->isVisible() && !edit->isReadOnly(),"text-only command starts ready to type");key(Qt::Key_Escape);key(Qt::Key_Escape);
@@ -132,6 +133,11 @@ static void test(MainWidget* pane){
     test_case_toggle(edit);test_substitute(edit);key(Qt::Key_Escape);
     type(":");check(!pane->current_widget_stack.empty() && pane->current_widget_stack.back()->findChild<QLineEdit*>()->isReadOnly(),"command picker still starts in normal mode");
     test_case_toggle(pane->current_widget_stack.back()->findChild<QLineEdit*>());test_substitute(pane->current_widget_stack.back()->findChild<QLineEdit*>());key(Qt::Key_Escape);
+    type(";");check(!pane->current_widget_stack.empty(),"semicolon opens the command picker");
+    auto search = pane->current_widget_stack.back()->findChild<QLineEdit*>();
+    check(search && search->isReadOnly(),"semicolon command picker starts in normal mode");
+    type("i;:");check(search->text()==";:","picker insert mode keeps punctuation literal");
+    key(Qt::Key_Escape);key(Qt::Key_Escape);
 }
 static void test_focus(MainWidget* owner){
     auto right=owner->split_pane_.data();

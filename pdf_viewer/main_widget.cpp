@@ -6284,7 +6284,9 @@ bool MainWidget::handle_pdf_text_selection_key(QKeyEvent* event) {
     }
     if (motion == "v") pdf_text_cursor_->toggle_selection();
     else if (!pdf_text_cursor_->move(motion, count)) {
-        if (motion.size() == 1 && !pdf_text_cursor_->selecting()) {
+        // Space starts application commands (including search_selection).
+        // Retain the selected rectangles while handing off from the text caret.
+        if (motion.size() == 1 && (!pdf_text_cursor_->selecting() || motion == " ")) {
             finish_pdf_text_selection();
             return false;
         }
@@ -6769,7 +6771,40 @@ void MainWidget::add_search_term(const std::wstring& term) {
 }
 
 
-void MainWidget::perform_search(std::wstring text, bool is_regex, bool is_incremental) {
+SearchScope MainWidget::make_search_scope(const std::vector<AbsoluteRect>& rectangles) {
+    SearchScope scope;
+    if (!doc()) return scope;
+    std::map<int, std::vector<fz_rect>> page_rectangles;
+    for (const auto& rectangle : rectangles) {
+        const float x0 = std::min(rectangle.x0, rectangle.x1), x1 = std::max(rectangle.x0, rectangle.x1);
+        const float y0 = std::min(rectangle.y0, rectangle.y1), y1 = std::max(rectangle.y0, rectangle.y1);
+        const int first = std::max(0, AbsoluteDocumentPos{x0,y0}.to_document(doc()).page);
+        const int last = std::min(doc()->num_pages()-1, AbsoluteDocumentPos{x1,y1}.to_document(doc()).page);
+        for (int page = first; page <= last; ++page) {
+            auto bounds = DocumentRect(fz_rect{0,0,doc()->get_page_width(page),doc()->get_page_height(page)}, page).to_absolute(doc());
+            auto clipped = fz_intersect_rect(fz_rect{x0,y0,x1,y1}, bounds);
+            if (!fz_is_empty_rect(clipped)) page_rectangles[page].push_back(clipped);
+        }
+    }
+    for (const auto& [page, regions] : page_rectangles) {
+        const auto& index = doc()->get_page_index(page);
+        int begin = -1;
+        for (int i = 0; i <= int(index.rects.size()); ++i) {
+            bool selected = false;
+            if (i < int(index.rects.size())) {
+                const auto& rect = index.rects[i];
+                const auto center = DocumentPos{page,(rect.x0+rect.x1)/2,(rect.y0+rect.y1)/2}.to_absolute(doc());
+                for (const auto& region : regions)
+                    if (center.x >= region.x0 && center.x <= region.x1 && center.y >= region.y0 && center.y <= region.y1) { selected = true; break; }
+            }
+            if (selected && begin < 0) begin = i;
+            if (!selected && begin >= 0) { scope.ranges[page].emplace_back(begin,i); begin = -1; }
+        }
+    }
+    return scope;
+}
+
+void MainWidget::perform_search(std::wstring text, bool is_regex, bool is_incremental, std::optional<SearchScope> scope) {
 
     if (!is_incremental) {
         add_search_term(text);
@@ -6796,7 +6831,7 @@ void MainWidget::perform_search(std::wstring text, bool is_regex, bool is_increm
     SearchCaseSensitivity case_sens = SearchCaseSensitivity::CaseInsensitive;
     if (CASE_SENSITIVE_SEARCH) case_sens = SearchCaseSensitivity::CaseSensitive;
     if (SMARTCASE_SEARCH) case_sens = SearchCaseSensitivity::SmartCase;
-    opengl_widget->search_text(search_term, case_sens, is_regex, search_range);
+    opengl_widget->search_text(search_term, case_sens, is_regex, search_range, std::move(scope));
 
     if (is_incremental) {
         goto_search_result(1);
@@ -7453,6 +7488,11 @@ void MainWidget::handle_overview_link(const std::wstring& text) {
 
     auto selected_link_ = get_selected_link(text);
     if (selected_link_) {
+        if (fz_is_external_link(mupdf_context, selected_link_->uri.c_str())) {
+            reset_highlight_links();
+            show_error_message(L"This is an external link, not a PDF page. Use f to open it.");
+            return;
+        }
         PdfLink pdf_link;
         pdf_link.rects = selected_link_->rects;
         pdf_link.uri = selected_link_->uri;
