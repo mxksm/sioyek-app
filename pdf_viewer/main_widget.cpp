@@ -1852,6 +1852,15 @@ std::wstring MainWidget::get_status_string(bool is_right) {
 void MainWidget::handle_escape() {
     if (text_command_line_edit_container &&
         static_cast<FloatingTextPrompt*>(text_command_line_edit_container)->handle_note_escape()) return;
+    if (opengl_widget && opengl_widget->get_overview_page() && pending_command_instance &&
+        text_command_line_edit_container->isVisible()) {
+        pending_command_instance->on_cancel();
+        pending_command_instance.reset();
+        hide_command_line_edit();
+        hide_command_hints();
+        setFocus();
+        return;
+    }
     if (pdf_text_cursor_ && !is_menu_focused()) {
         QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
         handle_pdf_text_selection_key(&escape);
@@ -5465,6 +5474,86 @@ bool MainWidget::is_visual_mark_mode() {
     //return opengl_widget->get_should_draw_vertical_line();
 }
 
+namespace {
+// A detached view reuses page movement, fitting and boundary rules without
+// opening a document, restoring state, or changing either real split pane.
+class OverviewNavigationView final : public DocumentView {
+public:
+    OverviewNavigationView(Document* document, const OverviewState& state, int width, int height)
+        : DocumentView(nullptr, nullptr, nullptr) {
+        current_document = document;
+        view_width = std::max(1, width);
+        view_height = std::max(1, height);
+        zoom_level = state.zoom_level;
+        is_auto_resize_mode = false;
+        offset = absolute_to_virtual_pos({state.absolute_offset_x, state.absolute_offset_y});
+    }
+};
+}
+
+bool MainWidget::navigate_overview(const std::string& command, int repeats) {
+    if (!opengl_widget || !opengl_widget->get_overview_page()) return false;
+    static const std::set<std::string> navigation = {
+        "move_up", "move_down", "move_left", "move_right",
+        "move_visual_mark_up", "move_visual_mark_down", "screen_up", "screen_down",
+        "next_page", "previous_page", "goto_beginning", "goto_end", "goto_page", "goto_numbered_page",
+        "goto_top_of_page", "goto_bottom_of_page", "center_page",
+        "zoom_in", "zoom_out", "fit_to_page_width", "fit_to_page_height",
+        "fit_to_page_width_smart", "fit_to_page_height_smart", "fit_to_page_smart",
+        "fit_to_page_width_ratio", "goto_left", "goto_right", "goto_left_smart", "goto_right_smart"
+    };
+    if (!navigation.count(command)) return false;
+    auto document = opengl_widget->get_current_overview_document();
+    if (!document || document->num_pages() == 0) return true;
+    // Resolve the preview's lazy initial zoom before copying its state.
+    opengl_widget->get_overview_zoom_level();
+    auto state = *opengl_widget->get_overview_page();
+    const auto rect = opengl_widget->get_overview_rect();
+    OverviewNavigationView view(document, state,
+        std::lround((rect.x1-rect.x0) * opengl_widget->width()/2),
+        std::lround((rect.y1-rect.y0) * opengl_widget->height()/2));
+    const int count = std::max(1, repeats);
+    auto goto_page = [&](int page) { view.goto_page(std::clamp(page, 0, document->num_pages()-1)); };
+    if (command == "move_up" || command == "move_visual_mark_up") view.move(0, -72.0f * count * VERTICAL_MOVE_AMOUNT);
+    else if (command == "move_down" || command == "move_visual_mark_down") view.move(0, 72.0f * count * VERTICAL_MOVE_AMOUNT);
+    else if (command == "move_left") view.move(-72.0f * count * HORIZONTAL_MOVE_AMOUNT, 0);
+    else if (command == "move_right") view.move(72.0f * count * HORIZONTAL_MOVE_AMOUNT, 0);
+    else if (command == "screen_up") view.move_screens(-count);
+    else if (command == "screen_down") view.move_screens(count);
+    else if (command == "next_page") view.move_pages(count);
+    else if (command == "previous_page") view.move_pages(-count);
+    else if (command == "goto_page") goto_page(repeats);
+    else if (command == "goto_numbered_page") goto_page(repeats + document->get_page_offset());
+    else if (command == "goto_beginning") {
+        extern bool GG_USES_LABELS;
+        int page = repeats ? repeats-1 + document->get_page_offset() : 0;
+        if (repeats && GG_USES_LABELS) page = document->get_page_number_with_label(std::to_wstring(repeats));
+        if (page >= 0) goto_page(page);
+    }
+    else if (command == "goto_end") goto_page(repeats ? repeats-1 : document->num_pages()-1);
+    else if (command == "goto_top_of_page") view.goto_top_of_page();
+    else if (command == "goto_bottom_of_page") view.goto_bottom_of_page();
+    else if (command == "center_page") view.center_page();
+    else if (command == "zoom_in") view.zoom_in();
+    else if (command == "zoom_out") view.zoom_out();
+    else if (command == "fit_to_page_width") view.fit_to_page_width();
+    else if (command == "fit_to_page_width_smart") view.fit_to_page_width(true);
+    else if (command == "fit_to_page_width_ratio") view.fit_to_page_width(false, true);
+    else if (command == "fit_to_page_height") view.fit_to_page_height();
+    else if (command == "fit_to_page_height_smart") view.fit_to_page_height(true);
+    else if (command == "fit_to_page_smart") view.fit_to_page_height_and_width_smart();
+    else if (command == "goto_left") view.goto_left();
+    else if (command == "goto_right") view.goto_right();
+    else if (command == "goto_left_smart") view.goto_left_smart();
+    else if (command == "goto_right_smart") view.goto_right_smart();
+    state.absolute_offset_x = view.get_offset_x();
+    state.absolute_offset_y = view.get_offset_y();
+    state.zoom_level = view.get_zoom_level();
+    set_overview_page(state);
+    handle_portal_overview_update();
+    return true;
+}
+
 void MainWidget::scroll_overview(int vertical_amount, int horizontal_amount) {
     float vertical_move_amount = VERTICAL_MOVE_AMOUNT * TOUCHPAD_SENSITIVITY * SCROLL_VIEW_SENSITIVITY;
     OverviewState state = opengl_widget->get_overview_page().value();
@@ -9029,8 +9118,10 @@ bool MainWidget::is_in_edit_portal_rect(WindowPos pos) {
 }
 
 void MainWidget::goto_page_with_label(std::wstring label) {
-    int page = doc()->get_page_number_with_label(label);
+    auto document = opengl_widget->get_current_overview_document();
+    int page = document->get_page_number_with_label(label);
     if (page > -1) {
+        if (navigate_overview("goto_page", page)) return;
         main_document_view->goto_page(page);
     }
 }

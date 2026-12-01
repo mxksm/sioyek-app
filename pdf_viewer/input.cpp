@@ -3917,6 +3917,7 @@ public:
         std::wstring text_ = text.value();
         if (is_string_numeric(text_.c_str()) && text_.size() < 6) { // make sure the page number is valid
             int dest = std::stoi(text_.c_str()) - 1;
+            if (widget->navigate_overview("goto_numbered_page", dest)) return;
             widget->main_document_view->goto_page(dest + widget->main_document_view->get_page_offset());
         }
     }
@@ -8908,8 +8909,12 @@ void Command::run() {
         return;
     }
     widget->add_command_being_performed(this);
-    perform();
-    widget->mirror_navigation(this);
+    // Route primitives rather than physical keys, so remappings and macros
+    // target the preview too. Preview navigation never mirrors to a split pane.
+    if (!widget->navigate_overview(get_name(), num_repeats)) {
+        perform();
+        widget->mirror_navigation(this);
+    }
     widget->validate_render();
     on_result_computed();
     widget->remove_command_being_performed(this);

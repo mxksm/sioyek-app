@@ -10,7 +10,7 @@ static int result = 1;
 static void check(bool ok, const char* message) { if (!ok) throw std::runtime_error(message); }
 static void settle() { QEventLoop loop; QTimer::singleShot(60, &loop, &QEventLoop::quit); loop.exec(); }
 static void type(MainWidget* pane, const QString& text) {
-    for (auto c : text) { QKeyEvent key(QEvent::KeyPress,c.toUpper().unicode(),Qt::NoModifier,QString(c)); pane->key_event(false,&key,false); settle(); }
+    for (auto c : text) { QKeyEvent key(QEvent::KeyPress,c.toUpper().unicode(),c.isUpper()?Qt::ShiftModifier:Qt::NoModifier,QString(c)); pane->key_event(false,&key,false); settle(); }
 }
 static QByteArray fixture() {
     const QByteArray stream = "BT /F1 16 Tf 60 700 Td (left needle ) Tj 270 0 Td (right needle) Tj -270 -50 Td (preview page two) Tj 0 -50 Td (external website) Tj ET";
@@ -31,6 +31,48 @@ static QByteArray fixture() {
     const int xref = pdf.size(); pdf += "xref\n0 10\n0000000000 65535 f \n";
     for (int offset : offsets) pdf += QByteArray::number(offset).rightJustified(10,'0')+" 00000 n \n";
     return pdf+"trailer\n<< /Size 10 /Root 1 0 R >>\nstartxref\n"+QByteArray::number(xref)+"\n%%EOF\n";
+}
+static void test_preview_navigation(MainWidget* pane) {
+    const auto original = pane->dv()->get_state().book_state;
+    auto owner = pane->tab_owner();
+    auto other = owner->split_pane_ ? (pane==owner ? owner->split_pane_.data() : owner) : nullptr;
+    const auto otherOriginal = other ? other->dv()->get_state().book_state : original;
+    owner->linked_navigation_ = other != nullptr;
+    auto state = [&]() { return *pane->opengl_widget->get_overview_page(); };
+    auto page = [&]() { return pane->doc()->get_offset_page_number(state().absolute_offset_y); };
+    auto unchanged = [&]() {
+        auto current = pane->dv()->get_state().book_state;
+        check(std::abs(current.offset_x-original.offset_x)<0.01 && std::abs(current.offset_y-original.offset_y)<0.01 && current.zoom_level==original.zoom_level,
+            "preview commands preserve underlying PDF position and zoom");
+        if (other) {
+            current=other->dv()->get_state().book_state;
+            check(std::abs(current.offset_x-otherOriginal.offset_x)<0.01 && std::abs(current.offset_y-otherOriginal.offset_y)<0.01 && current.zoom_level==otherOriginal.zoom_level,
+                "preview navigation is not mirrored to linked split pane");
+        }
+    };
+    type(pane,"gg"); check(page()==0,"gg goes to first preview page"); unchanged();
+    type(pane,"G"); check(page()==1,"G goes to last preview page"); unchanged();
+    auto previous=state(); type(pane,"d"); check(std::abs(state().absolute_offset_y-previous.absolute_offset_y)<0.01,"last preview page stops d"); unchanged();
+    type(pane,"l"); check(page()==0,"l goes to preceding preview page"); unchanged();
+    previous=state(); type(pane,"l"); check(std::abs(state().absolute_offset_y-previous.absolute_offset_y)<0.01,"first preview page stops l");
+    type(pane,"d"); check(page()==1,"d goes to next preview page"); unchanged();
+    type(pane,"gg"); previous=state(); type(pane,"j"); check(state().absolute_offset_y>previous.absolute_offset_y,"j scrolls preview down");
+    type(pane,"k"); check(std::abs(state().absolute_offset_y-previous.absolute_offset_y)<0.1,"k reverses preview scroll"); unchanged();
+    previous=state(); type(pane,"K"); check(state().zoom_level>previous.zoom_level,"K zooms preview in");
+    previous=state(); type(pane,"r"); check(state().absolute_offset_x<previous.absolute_offset_x,"r pans preview");
+    previous=state(); type(pane,"e"); check(state().absolute_offset_x>previous.absolute_offset_x,"e pans preview in the opposite direction"); unchanged();
+    previous=state(); type(pane,"J"); check(state().zoom_level<previous.zoom_level,"J zooms preview out"); unchanged();
+    type(pane,"zz"); check(std::abs(state().absolute_offset_x)<0.01,"zz centers preview"); unchanged();
+    type(pane,"p"); check(pane->text_command_line_edit_container->isVisible(),"p opens preview page prompt");
+    pane->text_command_line_edit->setText("2");
+    QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier); QApplication::sendEvent(pane->text_command_line_edit,&enter); settle();
+    check(page()==1,"p2 jumps only the preview"); unchanged();
+    for (const auto& name : {"screen_up","screen_down","fit_to_page_height","fit_to_page_width","goto_top_of_page","goto_bottom_of_page"}) {
+        pane->advance_command(pane->command_manager->get_command_with_name(pane,name)); unchanged();
+    }
+    type(pane,"p"); pane->handle_escape();
+    check(pane->opengl_widget->get_overview_page() && !pane->pending_command_instance && !pane->text_command_line_edit_container->isVisible(),"canceling page prompt keeps the preview open");
+    owner->linked_navigation_=false;
 }
 static void test(MainWidget* pane) {
     pane->setFocus(); pane->dv()->goto_page(0); pane->dv()->set_zoom_level(0.7f, true); pane->validate_render(); settle();
@@ -99,6 +141,7 @@ static void test(MainWidget* pane) {
     pane->advance_command(std::move(pane->pending_command_instance)); settle();
     check(pane->opengl_widget->get_overview_page().has_value(),"internal link opens preview");
     check(std::abs(pane->dv()->get_offset_y()-before)<0.01,"preview preserves reading position");
+    test_preview_navigation(pane);
     pane->handle_escape();
     check(!pane->opengl_widget->get_overview_page(),"Escape closes preview");
     pane->advance_command(pane->command_manager->get_command_with_name(pane,"overview_link"));
@@ -116,7 +159,7 @@ static void run() {
     try {
         ALPHABETIC_LINK_TAGS=false; auto owner=windows.front(); owner->resize(1200,900); owner->activateWindow(); settle();
         test(owner); owner->toggle_split(); settle(); check(owner->split_pane_,"split created"); test(owner->split_pane_);
-        qInfo("PASS: indexed/background scoped search, whole-document reset, search resume, selection/rectangle commands, link previews and Escape in both panes");
+        qInfo("PASS: indexed/background scoped search, whole-document reset, search resume, selection/rectangle commands, preview navigation and Escape in both panes");
         result=0;
     } catch(const std::exception& e) { qCritical("FAIL: %s",e.what()); }
     QCoreApplication::exit(result);

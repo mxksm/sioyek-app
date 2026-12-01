@@ -187,7 +187,9 @@ to the next or previous match from the current reading position.
 **Space f p** labels visible PDF links just like `f`, but opens the chosen
 reference in a floating PDF preview. Type its number; with ten or more visible
 links, confirm with Enter. **Esc** closes the preview without moving the main
-view. External web links still use `f`.
+view. While the preview is open, normal movement, page jumps (`d`/`l`, `gg`/`G`,
+`p`), zoom (`K`/`J`) and fitting (`zz`, `=`) control the preview. The PDF behind
+it and the other split pane stay in place. External web links still use `f`.
 
 **Space /** searches only the current text selection. Without a selection, drag
 a rectangle around the area to search, then type the query. `n` / `Shift+n` stay
