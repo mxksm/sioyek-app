@@ -213,12 +213,34 @@ static void test_divider_shortcuts(MainWidget* owner, Qt::Orientation orientatio
     const auto forward = orientation == Qt::Horizontal ? Qt::Key_L : Qt::Key_J;
     auto fraction = [&] { const auto s=owner->pdf_splitter_->sizes(); return double(s[0])/(s[0]+s[1]); };
     owner->focus_split_pane(focused); settle();
-    const auto first=owner->main_document_view->get_state().book_state;
-    const auto second=owner->split_pane_->main_document_view->get_state().book_state;
     shortcut(Qt::Key_Equal,control); settle();
     check(std::abs(fraction()-.5)<.005,"Ctrl+= centers either orientation from either pane");
+    // Each pane has its own zoom and horizontal pan, not necessarily fit-width.
+    const std::array<MainWidget*,2> panes{owner,owner->split_pane_.data()};
+    for (int i=0;i<2;++i) {
+        auto view=panes[i]->main_document_view;
+        view->set_zoom_level(float(panes[i]->opengl_widget->width()) /
+            panes[i]->doc()->get_page_width(view->get_center_page_number()) * (i ? 1.3f : 1.8f),true,false);
+        view->set_offset_x(i ? -25 : 40);
+    }
+    const auto first=owner->main_document_view->get_state().book_state;
+    const auto second=owner->split_pane_->main_document_view->get_state().book_state;
+    std::array<float,2> relative_zoom;
+    auto snapshot_zoom=[&] {
+        for(int i=0;i<2;++i) relative_zoom[i]=panes[i]->main_document_view->get_zoom_level()/panes[i]->opengl_widget->width();
+    };
+    auto preserved=[&] {
+        for(int i=0;i<2;++i) {
+            auto view=panes[i]->main_document_view;
+            if(std::abs(view->get_zoom_level()-relative_zoom[i]*panes[i]->opengl_widget->width())>.001f ||
+                std::abs(view->get_state().book_state.offset_x-(i?second:first).offset_x)>.01f) return false;
+        }
+        return true;
+    };
+    snapshot_zoom();
     shortcut(backward,resize_modifiers); settle();
     check(std::abs(fraction()-.45)<.005,"Ctrl+Shift+H/K moves divider backward by five percent");
+    check(preserved(),"keyboard resize preserves each pane's relative zoom and horizontal pan");
     shortcut(forward,resize_modifiers); settle();
     check(std::abs(fraction()-.5)<.005,"Ctrl+Shift+L/J moves divider forward by five percent");
     shortcut(Qt::Key_3,Qt::NoModifier);
@@ -232,19 +254,15 @@ static void test_divider_shortcuts(MainWidget* owner, Qt::Orientation orientatio
     for (int i=0;i<22;++i) shortcut(backward,resize_modifiers);
     check(owner->pdf_splitter_->sizes()[0]>=120,"resizing backward cannot hide the first PDF");
     shortcut(Qt::Key_Equal,control); settle();
-    auto fits=[](MainWidget* pane) {
-        auto view = pane->main_document_view;
-        const int page_width = pane->doc()->get_page_width(view->get_center_page_number());
-        return std::abs(view->get_zoom_level() * page_width - pane->opengl_widget->width()) < 1 &&
-            std::abs(view->get_state().book_state.offset_x) < .01;
-    };
-    check(fits(owner) && fits(owner->split_pane_), "keyboard divider movement fits both PDF widths");
+    check(preserved(), "repeated keyboard divider movement preserves relative zoom");
     check(std::abs(first.offset_y-owner->main_document_view->get_state().book_state.offset_y)<.01 &&
         std::abs(second.offset_y-owner->split_pane_->main_document_view->get_state().book_state.offset_y)<.01,
         "keyboard divider movement preserves vertical reading positions");
 
-    // Exercise real handle mouse events, including the splitterMoved connection.
-    for (auto pane : {owner, owner->split_pane_.data()}) pane->main_document_view->set_zoom_level(1.73f, true);
+    // Exercise real handle mouse events with independently adjusted zooms.
+    owner->main_document_view->set_zoom_level(1.73f, true, false);
+    owner->split_pane_->main_document_view->set_zoom_level(2.11f, true, false);
+    snapshot_zoom();
     auto handle = owner->pdf_splitter_->handle(1);
     auto start = handle->rect().center();
     auto global_start = handle->mapToGlobal(start);
@@ -256,7 +274,7 @@ static void test_divider_shortcuts(MainWidget* owner, Qt::Orientation orientatio
     QMouseEvent release(QEvent::MouseButtonRelease, QPointF(handle->mapFromGlobal(global_start+delta)), QPointF(global_start+delta), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
     QApplication::sendEvent(handle, &release); settle();
     check(fraction() > .5, "mouse drag moves the divider");
-    check(fits(owner) && fits(owner->split_pane_), "mouse divider movement fits both PDF widths");
+    check(preserved(), "mouse divider movement preserves relative zoom and horizontal pan");
     check(std::abs(first.offset_y-owner->main_document_view->get_state().book_state.offset_y)<.01 &&
         std::abs(second.offset_y-owner->split_pane_->main_document_view->get_state().book_state.offset_y)<.01,
         "mouse divider movement preserves vertical reading positions");

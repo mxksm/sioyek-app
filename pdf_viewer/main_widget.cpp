@@ -591,7 +591,7 @@ void MainWidget::resizeEvent(QResizeEvent* resize_event) {
         scratchpad->on_view_size_change(main_window_width, main_window_height);
         invalidate_render();
     }
-    if (main_document_view->get_is_auto_resize_mode()) {
+    if (!tab_owner()->resizing_split_ && main_document_view->get_is_auto_resize_mode()) {
         // A new document may already have been navigated with the keyboard.
         // Fit the width without resetting its position to the first page.
         main_document_view->fit_to_page_width();
@@ -632,7 +632,7 @@ void MainWidget::resizeEvent(QResizeEvent* resize_event) {
     if (draw_controls_) {
         QCoreApplication::postEvent(get_draw_controls(), resize_event->clone());
     }
-    if (RESIZE_COMMAND.size() > 0) {
+    if (!tab_owner()->resizing_split_ && RESIZE_COMMAND.size() > 0) {
         execute_macro_if_enabled(RESIZE_COMMAND);
     }
 

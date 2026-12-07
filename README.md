@@ -140,8 +140,8 @@ shortcut collapses the split. Both PDFs, their reading positions, and focus stay
 intact when changing orientation. Drag the divider to adjust the proportions.
 Keyboard resizing moves the divider by 5% per press, regardless of the focused
 pane, and accepts a numeric count. Moving the divider with the mouse or keyboard
-fits both PDFs to their pane widths, keeping their vertical reading positions
-and focus unchanged; the same commands are available in `:`.
+scales each PDF proportionally to its pane width, preserving its zoom relative
+to fit-width, horizontal pan, reading position, and focus; the same commands are available in `:`.
 In split view, tab selection and document pickers act on the focused pane.
 Closing the active tab returns to the most recently focused tab that is still open.
 Cmd+Shift+T or `u` restores closed tabs in reverse closing order, including their tab

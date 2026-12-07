@@ -273,6 +273,8 @@ public:
     // Move in 5% steps along the given axis; zero centers either split layout.
     void adjust_split_divider(int steps, Qt::Orientation orientation = Qt::Horizontal);
     void fit_split_panes_to_width();
+    void resize_split_preserving_zoom(const std::function<void()>& resize);
+    bool resizing_split_ = false;
     bool linked_navigation_ = false;
     bool replaying_linked_navigation_ = false;
     void toggle_linked_navigation();

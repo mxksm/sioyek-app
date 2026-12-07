@@ -9,6 +9,7 @@
 #include "utils.h"
 #include <QScopedValueRollback>
 #include <QResizeEvent>
+#include <QSplitterHandle>
 #include <QTabBar>
 #include <QTimer>
 #include <set>
@@ -16,6 +17,32 @@ extern std::vector<MainWidget*> windows;
 extern float DARK_MODE_CONTRAST;
 extern bool COMPACT_STATUS_BAR;
 extern int STATUS_BAR_FONT_SIZE;
+
+namespace {
+class PdfSplitHandle final : public QSplitterHandle {
+    MainWidget* owner_;
+public:
+    PdfSplitHandle(Qt::Orientation orientation, QSplitter* splitter, MainWidget* owner)
+        : QSplitterHandle(orientation, splitter), owner_(owner) {}
+protected:
+    void mouseMoveEvent(QMouseEvent* event) override {
+        owner_->resize_split_preserving_zoom([&] { QSplitterHandle::mouseMoveEvent(event); });
+    }
+    void mouseReleaseEvent(QMouseEvent* event) override {
+        owner_->resize_split_preserving_zoom([&] { QSplitterHandle::mouseReleaseEvent(event); });
+    }
+};
+class PdfSplitter final : public QSplitter {
+    MainWidget* owner_;
+public:
+    PdfSplitter(Qt::Orientation orientation, MainWidget* owner)
+        : QSplitter(orientation, owner), owner_(owner) {}
+protected:
+    QSplitterHandle* createHandle() override {
+        return new PdfSplitHandle(orientation(), this, owner_);
+    }
+};
+}
 
 MainWidget* MainWidget::active_pane() {
     MainWidget* owner = tab_owner();
@@ -171,6 +198,34 @@ void MainWidget::fit_split_panes_to_width() {
     }
 }
 
+void MainWidget::resize_split_preserving_zoom(const std::function<void()>& resize) {
+    auto owner = tab_owner();
+    auto other = owner->split_pane_.data();
+    if (!other || !owner->pdf_splitter_) { resize(); return; }
+    // Snapshot before Qt delivers resize events, which can otherwise run the
+    // window's fit-width macro. GL viewport sizes may already be new afterwards.
+    const std::array<MainWidget*, 2> panes{owner, other};
+    const std::array<OpenedBookState, 2> states{
+        owner->main_document_view->get_state().book_state,
+        other->main_document_view->get_state().book_state};
+    const std::array<int, 2> widths{owner->opengl_widget->width(), other->opengl_widget->width()};
+    QScopedValueRollback<bool> resizing(owner->resizing_split_, true);
+    resize();
+    for (size_t i = 0; i < panes.size(); ++i) {
+        auto pane = panes[i];
+        auto view = pane->main_document_view;
+        const int width = pane->opengl_widget->width();
+        view->on_view_size_change(width, pane->opengl_widget->height());
+        if (pane->doc() && widths[i] > 0 && width > 0) {
+            view->set_zoom_level(states[i].zoom_level * float(width) / widths[i], false, false);
+            view->set_offset_x(states[i].offset_x);
+            view->set_offset_y(states[i].offset_y);
+        }
+        pane->invalidate_render();
+    }
+    owner->update_split_focus();
+}
+
 void MainWidget::adjust_split_divider(int steps, Qt::Orientation orientation) {
     auto owner = tab_owner();
     if (!owner->split_pane_ || !owner->pdf_splitter_) return;
@@ -181,18 +236,13 @@ void MainWidget::adjust_split_divider(int steps, Qt::Orientation orientation) {
     const int total = sizes[0] + sizes[1];
     const double fraction = steps ? double(sizes[0]) / total + 0.05 * std::clamp(steps, -20, 20) : 0.5;
     const int first = qRound(total * std::clamp(fraction, 0.0, 1.0));
-    const auto left_view = owner->main_document_view->get_state().book_state;
-    const auto right_view = owner->split_pane_->main_document_view->get_state().book_state;
     // QSplitter enforces each pane's minimum size. Resizing must not navigate
     // either PDF or move keyboard focus away from the current pane.
-    splitter->setSizes({first, total - first});
-    owner->main_document_view->set_book_state(left_view);
-    owner->split_pane_->main_document_view->set_book_state(right_view);
+    owner->resize_split_preserving_zoom([&] { splitter->setSizes({first, total - first}); });
     const auto actual = splitter->sizes();
     owner->remembered_split_fraction_[splitter->orientation() == Qt::Vertical] =
         double(actual[0]) / (actual[0] + actual[1]);
     owner->update_split_focus();
-    owner->fit_split_panes_to_width();
 }
 
 void MainWidget::toggle_split(Qt::Orientation orientation) {
@@ -314,11 +364,9 @@ void MainWidget::toggle_split(Qt::Orientation orientation) {
     windows.push_back(right);
 
     takeCentralWidget();
-    pdf_splitter_ = new QSplitter(orientation, this);
-    // QSplitter emits this for interactive handle moves, but not setSizes()
-    // during workspace/session restoration. Keep restored zooms untouched.
-    connect(pdf_splitter_, &QSplitter::splitterMoved, this,
-        [this](int, int) { fit_split_panes_to_width(); });
+    // Only interactive handle moves and explicit divider commands scale zoom.
+    // Session/workspace setSizes() calls retain their saved document views.
+    pdf_splitter_ = new PdfSplitter(orientation, this);
     pdf_splitter_->setChildrenCollapsible(false);
     pdf_splitter_->setHandleWidth(3);
     pdf_splitter_->addWidget(central_widget);
