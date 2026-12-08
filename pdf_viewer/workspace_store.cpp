@@ -38,6 +38,7 @@ bool WorkspaceStore::list(std::vector<WorkspaceSummary>& entries, QString& error
     auto append = [&](const QString& name, const QJsonObject& snapshot) {
         entries.push_back({name, int(snapshot["tabs"].toArray().size()), int(snapshot["panes"].toArray().size())});
     };
+    if (catalog["previous"].isObject()) append({}, catalog["previous"].toObject());
     auto named = catalog["workspaces"].toObject();
     for (const auto& value : catalog["recent_workspaces"].toArray()) {
         const auto name = value.toString();
@@ -45,7 +46,6 @@ bool WorkspaceStore::list(std::vector<WorkspaceSummary>& entries, QString& error
     }
     // Older catalogs have no usage order; retain alphabetical order for those entries.
     for (auto it = named.begin(); it != named.end(); ++it) append(it.key(), it.value().toObject());
-    if (catalog["previous"].isObject()) append({}, catalog["previous"].toObject());
     return true;
 }
 bool WorkspaceStore::update(const std::function<bool(QJsonObject&, QString&)>& edit, QString& error) const {

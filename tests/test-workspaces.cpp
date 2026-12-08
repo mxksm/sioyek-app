@@ -119,6 +119,9 @@ static void run() {
             check(store.save("Alpha",snapshot,error) && store.save("Zulu",snapshot,error), "save usage fixtures");
             std::vector<persistence::WorkspaceSummary> listed;
             check(store.list(listed,error) && listed[0].name=="Zulu", "newest saved workspace first");
+            check(store.save_previous(snapshot,"Zulu",error), "save automatic previous workspace");
+            check(store.list(listed,error) && listed[0].name.isEmpty() && listed[1].name=="Zulu", "previous session stays above most recently used workspaces");
+            check(store.remove({},error), "remove automatic test entry");
             check(store.mark_used("Alpha",error), "record workspace use");
             persistence::WorkspaceStore reopened(directory + "/recency.json");
             check(reopened.list(listed,error) && listed[0].name=="Alpha", "usage order survives reopening store");
