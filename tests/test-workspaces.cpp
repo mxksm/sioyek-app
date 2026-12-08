@@ -113,6 +113,19 @@ static void run() {
         set_view(owner,1.5,10,1200); set_view(right,1.2,20,1800);
         QString error;
         check(right->save_workspace("Topology / α",error), "save named workspace from right pane");
+        {
+            persistence::WorkspaceStore store(directory + "/recency.json");
+            const auto snapshot = owner->workspace_snapshot();
+            check(store.save("Alpha",snapshot,error) && store.save("Zulu",snapshot,error), "save usage fixtures");
+            std::vector<persistence::WorkspaceSummary> listed;
+            check(store.list(listed,error) && listed[0].name=="Zulu", "newest saved workspace first");
+            check(store.mark_used("Alpha",error), "record workspace use");
+            persistence::WorkspaceStore reopened(directory + "/recency.json");
+            check(reopened.list(listed,error) && listed[0].name=="Alpha", "usage order survives reopening store");
+            check(store.save_reading("Zulu",snapshot,{},error), "background reading update");
+            check(store.list(listed,error) && listed[0].name=="Alpha", "autosave does not reorder usage");
+            check(store.remove("Alpha",error) && store.list(listed,error) && listed.size()==1 && listed[0].name=="Zulu", "deletion cleans usage order");
+        }
         settle();check(owner->custom_status_message.find(L"Saved workspace:")==0,"workspace save shows confirmation");
         settle(3200);check(owner->custom_status_message.empty() && !owner->status_label_left->text().contains("Saved workspace:"),"workspace confirmation expires from UI");
         owner->set_status_message(L"Earlier",100);settle(50);
@@ -235,7 +248,7 @@ static void run() {
         key(Qt::Key_Escape);
         // Deletion uses the visible selection, persists immediately, and never closes PDFs.
         const auto layout_before_delete = owner->capture_workspace();
-        check(owner->save_workspace("Delete A",error) && owner->save_workspace("Delete B",error), "save deletion fixtures");
+        check(owner->save_workspace("Delete B",error) && owner->save_workspace("Delete A",error), "save deletion fixtures");
         QApplication::setActiveWindow(owner); owner->active_pane()->setFocus(); settle();
         key(Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier, "P");
         picker=dynamic_cast<DocumentPicker*>(owner->active_pane()->current_widget_stack.back());

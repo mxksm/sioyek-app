@@ -185,6 +185,8 @@ bool MainWidget::load_workspace(const QString& name, QString& error) {
         if (!rollback_error.isEmpty()) error += "\nCould not restore previous layout: " + rollback_error;
         return false;
     }
+    if (!workspace_store().mark_used(restored_name, error))
+        owner->show_error_message(error.toStdWString());
     owner->workspace_name_ = restored_name;
     owner->workspace_reading_baseline_ = owner->workspace_snapshot();
     owner->persist(true);

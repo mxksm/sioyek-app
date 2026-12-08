@@ -16,6 +16,13 @@ bool decode_catalog(const QByteArray& bytes, QJsonObject& catalog, QString& erro
     catalog = json.object();
     return true;
 }
+void promote_workspace(QJsonObject& catalog, const QString& name) {
+    auto recent = catalog["recent_workspaces"].toArray();
+    for (int i = recent.size()-1; i >= 0; --i)
+        if (recent[i].toString() == name) recent.removeAt(i);
+    recent.prepend(name);
+    catalog["recent_workspaces"] = recent;
+}
 QJsonObject empty_catalog() { return {{"version", 1}, {"workspaces", QJsonObject()}}; }
 }
 bool WorkspaceStore::read(QJsonObject& catalog, QString& error) const {
@@ -31,9 +38,14 @@ bool WorkspaceStore::list(std::vector<WorkspaceSummary>& entries, QString& error
     auto append = [&](const QString& name, const QJsonObject& snapshot) {
         entries.push_back({name, int(snapshot["tabs"].toArray().size()), int(snapshot["panes"].toArray().size())});
     };
-    if (catalog["previous"].isObject()) append({}, catalog["previous"].toObject());
-    const auto named = catalog["workspaces"].toObject();
+    auto named = catalog["workspaces"].toObject();
+    for (const auto& value : catalog["recent_workspaces"].toArray()) {
+        const auto name = value.toString();
+        if (named.contains(name)) append(name, named.take(name).toObject());
+    }
+    // Older catalogs have no usage order; retain alphabetical order for those entries.
     for (auto it = named.begin(); it != named.end(); ++it) append(it.key(), it.value().toObject());
+    if (catalog["previous"].isObject()) append({}, catalog["previous"].toObject());
     return true;
 }
 bool WorkspaceStore::update(const std::function<bool(QJsonObject&, QString&)>& edit, QString& error) const {
@@ -61,6 +73,7 @@ bool WorkspaceStore::save(const QString& name, const WorkspaceSnapshot& snapshot
         auto named = catalog["workspaces"].toObject();
         named[name] = snapshot.to_json();
         catalog["workspaces"] = named;
+        promote_workspace(catalog, name);
         return true;
     }, error);
 }
@@ -95,6 +108,13 @@ bool WorkspaceStore::save_reading(const QString& name, const WorkspaceSnapshot& 
         return true;
     }, error);
 }
+bool WorkspaceStore::mark_used(const QString& name, QString& error) const {
+    if (name.isEmpty()) return true;
+    return update([&](QJsonObject& catalog, QString&) {
+        if (catalog["workspaces"].toObject().contains(name)) promote_workspace(catalog, name);
+        return true;
+    }, error);
+}
 bool WorkspaceStore::remove(const QString& name, QString& error) const {
     return update([&](QJsonObject& catalog, QString&) {
         if (name.isEmpty()) {
@@ -104,6 +124,10 @@ bool WorkspaceStore::remove(const QString& name, QString& error) const {
             auto named = catalog["workspaces"].toObject();
             named.remove(name);
             catalog["workspaces"] = named;
+            auto recent = catalog["recent_workspaces"].toArray();
+            for (int i = recent.size()-1; i >= 0; --i)
+                if (recent[i].toString() == name) recent.removeAt(i);
+            catalog["recent_workspaces"] = recent;
             if (catalog["previous_name"].toString() == name) catalog.remove("previous_name");
         }
         return true;

@@ -23,6 +23,7 @@ public:
     bool save_previous(const WorkspaceSnapshot& snapshot, const QString& name, QString& error) const;
     bool save_reading(const QString& name, const WorkspaceSnapshot& live,
         const std::optional<WorkspaceSnapshot>& baseline, QString& error) const;
+    bool mark_used(const QString& name, QString& error) const;
     bool remove(const QString& name, QString& error) const;
     static bool valid_name(const QString& name, QString& error);
 };
