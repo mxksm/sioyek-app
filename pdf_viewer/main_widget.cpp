@@ -5909,9 +5909,16 @@ void MainWidget::capture_reading_anchor() {
     const float zoom = dv()->get_zoom_level();
     const float half_height = dv()->get_view_height() / (2 * zoom);
     const float half_width = dv()->get_view_width() / (2 * zoom);
-    // A nearby second/third passage can survive an edit to the central sentence.
-    for (float target : {0.0f, -55.0f / zoom, 55.0f / zoom}) {
+    // Spread anchors over the visible page. Several anchors only 55 pixels
+    // apart all disappear when a whole paragraph is removed; wider spacing lets
+    // a surviving passage above or below the edit keep the viewport in place.
+    const std::array<float, 5> targets{
+        0.0f, -half_height * 0.42f, half_height * 0.42f,
+        -half_height * 0.82f, half_height * 0.82f};
+    std::vector<float> anchored_y;
+    for (float target : targets) {
         int best = -1;
+        float best_y = 0;
         float score = std::numeric_limits<float>::max();
         for (size_t i = 0; i < text.rects.size(); ++i) {
             const auto center = text.rects[i].center();
@@ -5919,16 +5926,23 @@ void MainWidget::capture_reading_anchor() {
             const float y = point.y - reading_anchor_offset_.y;
             const float x = point.x + reading_anchor_offset_.x;
             if (std::abs(y) > half_height || std::abs(x) > half_width) continue;
+            // Avoid saving several anchors on the same text line in sparse areas.
+            if (std::any_of(anchored_y.begin(), anchored_y.end(), [y, zoom](float previous) {
+                return std::abs(y - previous) < 80.0f / zoom;
+            })) continue;
             const float distance = std::abs(y - target) + std::abs(x) * 0.05f;
-            if (distance < score) { best = int(i); score = distance; }
+            if (distance < score) { best = int(i); best_y = y; score = distance; }
         }
         if (best < 0) continue;
-        const int begin = std::max(0, best - 40);
-        const auto snippet = text.text.substr(begin, 96);
+        // A shorter exact passage survives local edits more often while remaining
+        // specific enough to find reliably in the recompiled document.
+        const int begin = std::max(0, best - 24);
+        const auto snippet = text.text.substr(begin, 72);
         if (snippet.size() < 32) continue;
         const auto center = text.rects[best].center();
         const auto point = dv()->document_to_virtual_pos(DocumentPos{page, center.x, center.y});
         reading_anchors_.push_back({snippet, best - begin, page, point.y - reading_anchor_offset_.y});
+        anchored_y.push_back(best_y);
     }
 }
 
