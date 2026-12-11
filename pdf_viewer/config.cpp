@@ -326,6 +326,7 @@ float EPUB_WIDTH = 400;
 float EPUB_HEIGHT = 700;
 float EPUB_FONT_SIZE = 14;
 float EPUB_LINE_SPACING = 2.0f;
+bool FOLLOW_TEXT_ON_RELOAD = false;
 int RELOAD_INTERVAL_MILISECONDS = 200;
 bool ADJUST_ANNOTATION_COLORS_FOR_DARK_MODE = true;
 
@@ -1168,6 +1169,7 @@ ConfigManager::ConfigManager(const Path& default_path, const Path& auto_path, co
     add_int(L"max_created_toc_size", &MAX_CREATED_TABLE_OF_CONTENTS_SIZE, IntExtras{1, 100000});
     add_int(L"prerendered_page_count", &PRERENDERED_PAGE_COUNT, IntExtras{0, 10});
     add_int(L"laser_pointer_duration_ms", &LASER_POINTER_DURATION_MS, IntExtras{100, 60000});
+    add_bool(L"follow_text_on_reload", &FOLLOW_TEXT_ON_RELOAD);
     add_int(L"reload_interval_miliseconds", &RELOAD_INTERVAL_MILISECONDS, IntExtras{0, 10000});
     add_ivec2(L"main_window_size", MAIN_WINDOW_SIZE);
     add_ivec2(L"helper_window_size", HELPER_WINDOW_SIZE);

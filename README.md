@@ -352,13 +352,9 @@ does not require saving a named workspace again. Text excerpts are captured when
 are loaded only when expanding. Restored stops remain fixed locations within
 the configured limit; no further entries are added automatically.
 
-When a PDF recompiles, the visible text passage stays at its previous vertical
-screen position, even if added content moves it to another page. Each split pane
-tracks its own passage without changing zoom or horizontal pan. This uses PDF text
-and works independently of LaTeX/Typst source integration. If the passage was
-removed, cannot be extracted, or cannot be located promptly, Sioyek keeps the
-previous page and position instead. Scrolling or jumping cancels a pending lookup.
-Rotated pages and presentation mode use the page-position fallback.
+When a PDF recompiles, each pane keeps its page, position within the page, and zoom.
+To follow a passage when edits move the text, set `follow_text_on_reload 1` in
+your preferences. If Sioyek cannot locate the passage, it keeps the page position.
 
 Normal reading preloads the two nearest pages in each direction so quick page
 changes can use an already-rendered image. `prerendered_page_count` controls this

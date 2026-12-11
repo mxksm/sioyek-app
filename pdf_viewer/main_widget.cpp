@@ -314,6 +314,7 @@ extern bool TOUCH_MODE;
 
 const int MAX_SCROLLBAR = 10000;
 
+extern bool FOLLOW_TEXT_ON_RELOAD;
 extern int RELOAD_INTERVAL_MILISECONDS;
 
 const unsigned int INTERVAL_TIME = 200;
@@ -2116,12 +2117,14 @@ void MainWidget::validate_render() {
 
     // Capture only after movement settles, not on every scrolling frame. The
     // text must be saved before a compiler overwrites the original PDF bytes.
-    if (!reading_anchor_capture_timer_) {
-        reading_anchor_capture_timer_ = new QTimer(this);
-        reading_anchor_capture_timer_->setSingleShot(true);
-        connect(reading_anchor_capture_timer_, &QTimer::timeout, this, &MainWidget::capture_reading_anchor);
+    if (FOLLOW_TEXT_ON_RELOAD) {
+        if (!reading_anchor_capture_timer_) {
+            reading_anchor_capture_timer_ = new QTimer(this);
+            reading_anchor_capture_timer_->setSingleShot(true);
+            connect(reading_anchor_capture_timer_, &QTimer::timeout, this, &MainWidget::capture_reading_anchor);
+        }
+        reading_anchor_capture_timer_->start(100);
     }
-    reading_anchor_capture_timer_->start(100);
     update_navigation_sidebar();
     is_render_invalidated = false;
     if (smooth_scroll_mode && (smooth_scroll_speed != 0)) {
@@ -5890,7 +5893,7 @@ ReadingText reading_text(Document* document, int page) {
 }
 
 void MainWidget::capture_reading_anchor() {
-    if (restoring_reading_anchor_) return;
+    if (!FOLLOW_TEXT_ON_RELOAD || restoring_reading_anchor_) return;
     const auto offset = dv()->get_virtual_offset();
     if (reading_anchor_document_ != doc() || offset.x != reading_anchor_offset_.x ||
         offset.y != reading_anchor_offset_.y || is_rotated() || dv()->is_presentation_mode())
@@ -5950,7 +5953,7 @@ void MainWidget::restore_reading_anchor(std::vector<ReadingAnchor> anchors) {
     const auto generation = ++reading_anchor_generation_;
     restoring_reading_anchor_ = false;
     reading_anchors_.clear();
-    if (anchors.empty() || !doc()) return;
+    if (!FOLLOW_TEXT_ON_RELOAD || anchors.empty() || !doc()) return;
     struct Lookup {
         std::vector<ReadingAnchor> anchors;
         std::vector<int> pages;
@@ -5982,7 +5985,7 @@ void MainWidget::restore_reading_anchor(std::vector<ReadingAnchor> anchors) {
             }
         };
         // A delayed lookup must never undo a user's subsequent navigation.
-        if (generation != reading_anchor_generation_ || doc() != document ||
+        if (!FOLLOW_TEXT_ON_RELOAD || generation != reading_anchor_generation_ || doc() != document ||
             current.x != expected.x || current.y != expected.y || dv()->get_zoom_level() != zoom ||
             size != QSize(dv()->get_view_width(), dv()->get_view_height()) || is_rotated() || dv()->is_presentation_mode()) {
             finish(); return;

@@ -13,6 +13,7 @@
 
 extern int RENDER_CACHE_SIZE_MB;
 extern bool SUPER_FAST_SEARCH;
+extern bool FOLLOW_TEXT_ON_RELOAD;
 static QString test_directory;
 static int test_result = 1;
 static void check(bool value, const char* message) {
@@ -169,6 +170,22 @@ static void finish_anchor_lookup(MainWidget* widget) {
 static void test_reading_passage(MainWidget* widget, const QString& path) {
     auto right = widget->split_pane_.data();
     auto view = widget->dv();
+    check(!FOLLOW_TEXT_ON_RELOAD, "page position is the default on reload");
+    replace_pdf(path, reading_pdf_bytes(0, 90), true);
+    widget->reload(false);
+    view->set_zoom_level(1.37f, true);
+    view->goto_page(0);
+    widget->invalidate_render();
+    settle(400);
+    const auto aligned = view->get_offsets();
+    const float text_before = passage_y(widget, 0, 0);
+    replace_pdf(path, reading_pdf_bytes(0, 0), true);
+    widget->reload(false);
+    finish_anchor_lookup(widget);
+    check(std::abs(view->get_offsets().y - aligned.y) < 0.001f, "reflow keeps the first page aligned");
+    check(passage_y(widget, 0, 0) < text_before - 100, "text can move up inside the stationary page");
+
+    FOLLOW_TEXT_ON_RELOAD = true;
     replace_pdf(path, reading_pdf_bytes(0, 0), true);
     widget->reload(false);
     finish_anchor_lookup(widget);
@@ -240,6 +257,7 @@ static void test_reading_passage(MainWidget* widget, const QString& path) {
     const auto chosen = view->get_virtual_offset();
     finish_anchor_lookup(widget);
     check(view->get_virtual_offset().y == chosen.y, "navigation cancels pending passage restoration");
+    FOLLOW_TEXT_ON_RELOAD = false;
     qInfo("PASS: text anchors follow recompiles across pages, preserve split views and cancel on navigation");
 }
 static void expect_page(MainWidget* widget, QColor color, int pages, int size = 600) {
