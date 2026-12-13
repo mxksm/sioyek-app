@@ -43,12 +43,15 @@ with tempfile.TemporaryDirectory(prefix='sioyek-synctex-test-') as tmp:
     build = project / 'build'
     build.mkdir()
     source = project / 'notes.tex'
-    source.write_text(r"""\documentclass{article}
+    source.write_text(r"""\documentclass{article}\usepackage{hyperref}\newtheorem{definition}{Definition}
 \begin{document}
 \noindent
 Source jump marker on line four.
 \par
 Another paragraph to distinguish the target.
+\begin{definition}\label{def:walk}A walk is a sequence of vertices.\end{definition}
+% \label{ignored}
+\begin{figure}[h]\centering\rule{14pt}{8pt}\caption{A \textbf{short} walk}\label{fig:walk}\end{figure}
 \end{document}
 """)
     source.write_text(source.read_text().replace(r"\end{document}",

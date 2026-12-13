@@ -146,6 +146,7 @@ SOURCES += pdf_viewer/book.cpp \
            pdf_viewer/vendor_sqlite.c \
            pdf_viewer/ui.cpp \
            pdf_viewer/pdf_picker.cpp \
+           pdf_viewer/latex_labels.cpp \
            pdf_viewer/ink_lasso.cpp \
            pdf_viewer/pdf_text_cursor.cpp \
            pdf_viewer/path.cpp \

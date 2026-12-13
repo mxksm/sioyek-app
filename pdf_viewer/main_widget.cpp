@@ -6081,10 +6081,10 @@ std::vector<DocumentRect> MainWidget::visible_source_lines() {
     return lines;
 }
 
-void MainWidget::highlight_source_lines(std::vector<DocumentRect> lines) {
+void MainWidget::highlight_source_lines(std::vector<DocumentRect> lines, const std::vector<LatexLabel>& labels) {
     clear_tag_prefix();
     set_highlighted_tags({});
-    opengl_widget->set_highlight_words(lines, true);
+    opengl_widget->set_highlight_words(lines, true, labels);
     opengl_widget->set_should_highlight_words(true);
     invalidate_render();
 }
@@ -6164,17 +6164,8 @@ std::wstring MainWidget::synctex_under_pos(WindowPos position) {
             // WSL source paths need not exist on the Windows filesystem.
             if (!VIMTEX_WSL_FIX) {
 #endif
-            if (QFileInfo(source).isRelative()) {
-                // TeX may record paths relative to its project root even when
-                // the PDF and SyncTeX data live in a build subdirectory.
-                QDir directory = QFileInfo(QString::fromStdWString(pdf_path)).absoluteDir();
-                do {
-                    const auto candidate = directory.absoluteFilePath(source);
-                    if (QFileInfo(candidate).isFile()) { source = QDir::cleanPath(candidate); break; }
-                } while (directory.cdUp());
-            }
-            if (!QFileInfo(source).isFile()) continue;
-            source = QFileInfo(source).absoluteFilePath();
+            source = resolve_synctex_source(QString::fromStdWString(pdf_path), source);
+            if (source.isEmpty()) continue;
 #ifdef Q_OS_WIN
             source = QDir::toNativeSeparators(source);
             if (source.size() > 1 && source[1] == ':') source[0] = source[0].toUpper();

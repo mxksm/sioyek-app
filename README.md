@@ -606,10 +606,15 @@ The command is `visual_select`; the older label picker remains available as `key
 ## Jump from a PDF to LaTeX source
 
 On macOS, **Cmd+click** the PDF text to open the corresponding source location.
-Alternatively, press **`sd`** (`synctex_select_line`) to label the visible text
-lines, then type a label to jump to its source. Escape cancels the labels.
-Both work in either split pane; Cmd+click also works while drawing without
-leaving ink. The existing SyncTeX right-click mode remains available.
+Press **`sd`** in either pane to show two kinds of hints. Type the letters at
+the start of a line to jump to its source. Type the letters beside a LaTeX
+label on the right to copy its key. For example, `\label{fig:walk}` copies
+`fig:walk` for pasting into `\ref{…}`. **Escape** dismisses the hints.
+
+Sioyek reads the `.aux` file beside the PDF and uses `hyperref` destinations
+to place labels. It can also locate literal `\label{…}` commands using local
+`.tex` files and SyncTeX. Cmd+click works while drawing without leaving ink.
+The existing SyncTeX right-click mode remains available.
 
 Compile with SyncTeX enabled (`-synctex=1`) and keep the `.synctex.gz` file
 beside the PDF. VimTeX enables this in its default latexmk configuration:

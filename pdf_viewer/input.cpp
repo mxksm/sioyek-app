@@ -5708,6 +5708,7 @@ public:
 class SynctexSelectLineCommand : public Command {
     bool initialized = false;
     std::vector<DocumentRect> lines;
+    std::vector<LatexLabel> references;
     std::vector<std::string> labels;
     std::string prefix;
     std::optional<int> selected;
@@ -5715,22 +5716,23 @@ class SynctexSelectLineCommand : public Command {
         if (initialized) return;
         initialized = true;
         lines = widget->visible_source_lines();
-        labels = get_tags(lines.size());
+        if (!widget->is_rotated()) references = visible_latex_labels(widget->dv());
+        labels = get_tags(lines.size() + references.size());
     }
 public:
     static inline const std::string cname = "synctex_select_line";
-    static inline const std::string hname = "Choose a visible PDF line and jump to its source";
+    static inline const std::string hname = "Jump to source or copy a LaTeX label";
     SynctexSelectLineCommand(MainWidget* w) : Command(cname, w) {}
 
     std::optional<Requirement> next_requirement(MainWidget*) override {
         initialize();
-        if (lines.empty() || selected.has_value()) return {};
+        if (labels.empty() || selected.has_value()) return {};
         extern bool NUMERIC_TAGS;
         // Numeric labels can be prefixes of each other; confirm them with Enter.
-        return Requirement{NUMERIC_TAGS ? RequirementType::Text : RequirementType::Symbol, "Source line label"};
+        return Requirement{NUMERIC_TAGS ? RequirementType::Text : RequirementType::Symbol, "Source or LaTeX label"};
     }
     void pre_perform() override {
-        if (prefix.empty()) widget->highlight_source_lines(lines);
+        if (prefix.empty()) widget->highlight_source_lines(lines, references);
     }
     void set_symbol_requirement(char value) override {
         std::string candidate = prefix + value;
@@ -5760,11 +5762,17 @@ public:
     }
     void perform() override {
         clear_hints();
-        if (lines.empty()) {
+        if (labels.empty()) {
             widget->set_status_message(L"No visible text lines to select. Rotate the PDF back if needed.");
             return;
         }
-        if (!selected || *selected < 0 || *selected >= static_cast<int>(lines.size())) return;
+        if (!selected || *selected < 0 || *selected >= std::ssize(labels)) return;
+        if (*selected >= std::ssize(lines)) {
+            const auto key = references[*selected - lines.size()].key.toStdWString();
+            copy_to_clipboard(key);
+            widget->set_status_message(L"Copied " + key);
+            return;
+        }
         auto rect = lines[*selected].to_window(widget->dv());
         result = widget->synctex_under_pos({(rect.x0 + rect.x1) / 2, (rect.y0 + rect.y1) / 2});
     }

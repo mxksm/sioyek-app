@@ -25,6 +25,7 @@ class NavigationHistorySidebar;
 #include <QSplitter>
 #include "laser_pointer.h"
 #include "ink_lasso.h"
+#include "latex_labels.h"
 
 #include "book.h"
 #include "window_tabs.h"
@@ -808,7 +809,7 @@ public:
     int get_current_monitor_width(); int get_current_monitor_height();
     std::wstring synctex_under_pos(WindowPos position);
     std::vector<DocumentRect> visible_source_lines();
-    void highlight_source_lines(std::vector<DocumentRect> lines);
+    void highlight_source_lines(std::vector<DocumentRect> lines, const std::vector<LatexLabel>& labels);
     std::optional<std::wstring> get_paper_name_under_cursor(bool use_last_hold_point = false);
     fz_stext_char* get_closest_character_to_cusrsor(QPoint pos);
     void set_status_message(std::wstring new_status_string, int timeout_ms = 3000);

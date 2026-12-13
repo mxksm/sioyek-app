@@ -1876,7 +1876,8 @@ void PdfViewOpenGLWidget::my_render(QPainter* painter) {
     if (should_highlight_words && (!overview_page)) {
         setup_text_painter(painter);
 
-        std::vector<std::string> tags = get_tags(word_rects.size());
+        std::vector<std::string> tags = get_tags(word_rects.size() + latex_labels.size());
+        QRegion line_hints;
 
         for (size_t i = 0; i < word_rects.size(); i++) {
             //auto [rect, page] = word_rects[i];
@@ -1925,6 +1926,8 @@ void PdfViewOpenGLWidget::my_render(QPainter* painter) {
                     painter->setClipRect(bounds, Qt::IntersectClip);
                     const QFontMetrics metrics(font);
                     const int baseline = bounds.top() + (bounds.height() - metrics.height()) / 2 + metrics.ascent();
+                    if (!latex_labels.empty())
+                        line_hints += metrics.boundingRect(remaining_tag).translated(bounds.left(), baseline);
                     painter->drawText(bounds.left(), baseline, remaining_tag);
                     painter->restore();
                     continue;
@@ -1943,6 +1946,7 @@ void PdfViewOpenGLWidget::my_render(QPainter* painter) {
                 }
             }
         }
+        if (!latex_labels.empty()) draw_latex_labels(painter, tags, line_hints);
     }
 
     if (should_highlight_links && should_show_numbers && (!overview_page)) {
@@ -2511,8 +2515,10 @@ void PdfViewOpenGLWidget::toggle_highlight_words() {
     this->should_highlight_words = !this->should_highlight_words;
 }
 
-void PdfViewOpenGLWidget::set_highlight_words(std::vector<DocumentRect>& rects, bool source_lines) {
+void PdfViewOpenGLWidget::set_highlight_words(std::vector<DocumentRect>& rects, bool source_lines,
+                                             const std::vector<LatexLabel>& labels) {
     source_line_tags = source_lines;
+    latex_labels = labels;
     word_rects = std::move(rects);
 }
 
@@ -2655,6 +2661,53 @@ void PdfViewOpenGLWidget::toggle_fastread_mode() {
 void PdfViewOpenGLWidget::get_overview_size(float* width, float* height) {
     *width = overview_half_width;
     *height = overview_half_height;
+}
+
+void PdfViewOpenGLWidget::draw_latex_labels(QPainter* painter, const std::vector<std::string>& tags, QRegion occupied) {
+    painter->save();
+    auto font = painter->font();
+    font.setPixelSize(std::clamp(KEYBOARD_SELECT_FONT_SIZE, 10, 13));
+    painter->setFont(font);
+    painter->setBackgroundMode(Qt::TransparentMode);
+    const QFontMetrics metrics(font);
+    const auto hint = painter->background().color();
+    const auto ink = painter->pen().color();
+    const int height = metrics.height() + 4;
+    const int pane_width = document_view->get_view_width();
+    const int pane_height = document_view->get_view_height();
+    for (size_t i = 0; i < latex_labels.size(); ++i) {
+        const auto& tag = tags[word_rects.size() + i];
+        if (!tag.starts_with(tag_prefix)) continue;
+        const auto& label = latex_labels[i];
+        const auto pos = label.position;
+        if (!doc() || pos.page >= doc()->num_pages()) continue;
+        const auto edge = document_view->document_to_window_pos_in_pixels_uncentered(
+            {pos.page, doc()->get_page_width(pos.page), pos.y});
+        if (edge.y < 0 || edge.y >= pane_height || pane_height < height) continue;
+        const auto suffix = QString::fromStdString(tag.substr(tag_prefix.size()));
+        const int tag_width = metrics.horizontalAdvance(suffix) + 8;
+        const auto key = metrics.elidedText(label.key, Qt::ElideMiddle, pane_width / 2);
+        const int width = tag_width + metrics.horizontalAdvance(key) + 10;
+        const int left = std::max(0, std::min(pane_width, edge.x) - width - 6);
+        QRect box(left, std::clamp(edge.y, 0, pane_height - height), width, height);
+        // Several labels can share a destination. Stack them within the pane.
+        const int origin = box.y();
+        for (int step = 1; occupied.intersects(box) && step <= pane_height / height + 1; ++step) {
+            const int dy = step * (height + 2);
+            box.moveTop(origin + dy);
+            if (box.bottom() < pane_height && !occupied.intersects(box)) break;
+            box.moveTop(std::max(0, origin - dy));
+        }
+        occupied += box;
+        const QRect badge(box.x(), box.y(), tag_width, height);
+        painter->fillRect(box, ink);
+        painter->fillRect(badge, hint);
+        painter->setPen(ink);
+        painter->drawText(badge, Qt::AlignCenter, suffix);
+        painter->setPen(hint);
+        painter->drawText(box.adjusted(tag_width, 0, 0, 0), Qt::AlignCenter, key);
+    }
+    painter->restore();
 }
 
 void PdfViewOpenGLWidget::setup_text_painter(QPainter* painter) {

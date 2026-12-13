@@ -6,6 +6,8 @@
 #include <QEventLoop>
 #include <QJsonDocument>
 #include <QJsonArray>
+#include <QClipboard>
+#include <QMimeData>
 #include "../pdf_viewer/synctex/synctex_parser.h"
 #include <stdexcept>
 
@@ -105,16 +107,40 @@ static void run() {
                 key(Qt::Key_Escape);
                 check(!pane->pending_command_instance && calls().size() == count, "Escape cancels without launching the editor");
                 key(Qt::Key_S); key(Qt::Key_D);
-                const auto label = get_tags(lines.size())[target];
+                const auto references = visible_latex_labels(pane->dv());
+                check(references.size() == 2 && references[0].key == "def:walk" && references[1].key == "fig:walk",
+                    "show definition and figure labels in page order");
+                const auto tags = get_tags(lines.size() + references.size());
+                const auto label = tags[target];
                 for (char c : label) key(Qt::Key_A + c - 'a');
                 wait_for_call(++count);
                 check(!pane->pending_command_instance, "label selection finishes the command");
+                auto clipboard = QApplication::clipboard();
+                auto saved = new QMimeData;
+                if (const auto data = clipboard->mimeData()) {
+                    for (const auto& format : data->formats()) saved->setData(format, data->data(format));
+                }
+                key(Qt::Key_S); key(Qt::Key_D);
+                for (char c : tags.back()) key(Qt::Key_A + c - 'a');
+                const auto copied = clipboard->text();
+                clipboard->setMimeData(saved);
+                check(copied == "fig:walk" && !pane->pending_command_instance && calls().size() == count,
+                    "figure hint copies only its key without launching the editor");
 
             }
         }
         check(tested_multi_letter, "fixture exercises multi-letter line labels");
+        owner->dv()->set_zoom_level(0.65f, true);
+        owner->dv()->goto_page(0);
+        settle();
+        const auto aux = QString::fromStdWString(pdf).replace(".pdf", ".aux");
+        check(QFile::rename(aux, aux + ".saved"), "temporarily hide aux file");
+        auto fallback = visible_latex_labels(owner->dv());
+        check(fallback.size() == 2, "SyncTeX finds labels in source and ignores comments without aux");
+        check(QFile::rename(aux + ".saved", aux), "restore aux file");
         // A missing map produces useful feedback, not a null-scanner crash.
         QFile::remove(QString::fromStdWString(pdf).replace(".pdf", ".synctex.gz"));
+        check(visible_latex_labels(owner->dv()).size() == 2, "hyperref destinations work without SyncTeX");
         auto pos = owner->dv()->document_to_window_pos_in_pixels_uncentered(location);
         check(owner->synctex_under_pos(pos).empty(), "missing SyncTeX does not jump");
         settle();
