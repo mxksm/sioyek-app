@@ -318,6 +318,7 @@ float HIDE_SYNCTEX_HIGHLIGHT_TIMEOUT = 1.0f;
 
 float FREETEXT_BOOKMARK_COLOR[3] = { 0.0f, 0.0f, 0.0f };
 float FREETEXT_BOOKMARK_FONT_SIZE = 8.0f;
+float DEFAULT_FREEHAND_THICKNESS = 1.0f;
 bool RENDER_FREETEXT_BORDERS = false;
 bool REAL_PAGE_SEPARATION = false;
 bool SAME_WIDTH = false;
@@ -951,6 +952,7 @@ ConfigManager::ConfigManager(const Path& default_path, const Path& auto_path, co
     add_float(L"link_destination_highlight_timeout", &HIDE_SYNCTEX_HIGHLIGHT_TIMEOUT, FloatExtras{-1.0f, 100.0f});
     add_float(L"dark_mode_contrast", &DARK_MODE_CONTRAST, FloatExtras{0.0f, 1.0f});
     add_float(L"freetext_bookmark_font_size", &FREETEXT_BOOKMARK_FONT_SIZE, FloatExtras{0.0f, 100.0f});
+    add_float(L"default_freehand_thickness", &DEFAULT_FREEHAND_THICKNESS, FloatExtras{0.1f, 100.0f});
     add_float(L"custom_color_contrast", &CUSTOM_COLOR_CONTRAST, FloatExtras{0.0f, 1.0f});
     add_float(L"zoom_inc_factor", &ZOOM_INC_FACTOR, FloatExtras{1.0f, 2.0f});
     add_float(L"scroll_zoom_inc_factor", &SCROLL_ZOOM_INC_FACTOR, FloatExtras{1.0f, 2.0f});

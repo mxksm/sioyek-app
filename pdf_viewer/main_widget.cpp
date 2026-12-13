@@ -232,6 +232,7 @@ extern std::wstring RIGHT_CLICK_SCROLL_DOWN_COMMAND;
 extern std::wstring LEFT_CLICK_SCROLL_UP_COMMAND;
 extern std::wstring LEFT_CLICK_SCROLL_DOWN_COMMAND;
 extern float FREETEXT_BOOKMARK_FONT_SIZE;
+extern float DEFAULT_FREEHAND_THICKNESS;
 extern std::wstring BOOK_SCAN_PATH;
 extern bool USE_RULER_TO_HIGHLIGHT_SYNCTEX_LINE;
 extern std::wstring VOLUME_DOWN_COMMAND;
@@ -2228,6 +2229,14 @@ void MainWidget::move_document_screens(int num_screens) {
 }
 
 void MainWidget::on_config_file_changed(ConfigManager* /*new_config*/) {
+    // Compare the final value after local overrides. Reloading a theme also
+    // rereads all preference layers and should preserve a manual pen width.
+    const float width = std::clamp(DEFAULT_FREEHAND_THICKNESS, 0.1f, 100.0f);
+    if (last_default_freehand_thickness_ != width) {
+        last_default_freehand_thickness_ = width;
+        set_freehand_thickness(width);
+        invalidate_ui();
+    }
     update_navigation_sidebar();
     refresh_titlebar();
 

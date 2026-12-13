@@ -126,7 +126,7 @@ These are the macOS bindings supplied by the
 | Jump to a page | `p`, page number, Enter |
 | Toggle drawing | `c` |
 | Choose red / green / blue ink | Cmd+R / Cmd+G / Cmd+B |
-| Change pen width | Option+W |
+| Change pen width | Option+C |
 | Toggle brush eraser / use rectangle eraser | Shift+C / Shift+P |
 | Toggle ink lasso | Option+V |
 | Undo / redo drawing | Cmd+Z or Ctrl+Z / Cmd+Shift+Z |
@@ -513,6 +513,9 @@ restore_all_windows_on_startup 1
 
 # Tolerate small typos in document searches and other menus.
 fuzzy_searching 1
+
+# Default pen width (0.1–100). Fractional widths are supported.
+default_freehand_thickness 4
 
 # Laser lifetime after releasing the mouse, in milliseconds (100–60000).
 laser_pointer_duration_ms 1450

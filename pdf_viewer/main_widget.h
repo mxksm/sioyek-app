@@ -398,6 +398,7 @@ public:
 
     // line thickness of freehand drawings
     float freehand_thickness = 1.0f;
+    float last_default_freehand_thickness_ = 1.0f;
 
     // in smooth scroll mode we scroll the document smoothly instead of jumping to the target
     // `smooth_scroll_speed` is used to keep track of our speed in this mode
