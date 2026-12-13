@@ -11,6 +11,7 @@
 
 #include <qjsondocument.h>
 #include <QKeyEvent>
+#include <QStandardPaths>
 #include <qstring.h>
 #include <qstringlist.h>
 #include <qlocalsocket.h>
@@ -5705,6 +5706,42 @@ public:
 
 };
 
+class OpenLatexSourceCommand : public Command {
+public:
+    static inline const std::string cname = "open_latex_source";
+    static inline const std::string hname = "Open LaTeX source in WezTerm with VimTeX compilation";
+    OpenLatexSourceCommand(MainWidget* w) : Command(cname, w) {}
+
+    void perform() override {
+        if (!widget->doc()) return;
+        const auto source = latex_main_source(QString::fromStdWString(widget->doc()->get_path()));
+        if (source.isEmpty()) {
+            widget->show_error_message(L"Could not find the main .tex file for this PDF. Keep the matching .tex, .fls or .synctex.gz beside the PDF.");
+            return;
+        }
+        auto wezterm = QStandardPaths::findExecutable("wezterm");
+        if (wezterm.isEmpty()) {
+            wezterm = QStandardPaths::findExecutable("wezterm", {
+                "/Applications/WezTerm.app/Contents/MacOS",
+                QDir::homePath() + "/Applications/WezTerm.app/Contents/MacOS",
+                "/opt/homebrew/bin", "/usr/local/bin"});
+        }
+        if (wezterm.isEmpty()) {
+            widget->show_error_message(L"Could not find WezTerm to open the LaTeX source.");
+            return;
+        }
+        // Load the same TeX and Neovim paths as an interactive WezTerm tab.
+        // Pass the path as a positional argument, never as shell or Vim code.
+        const QString launch = R"(printf '\033]1337;SetUserVar=SIOYEK_SOURCE_JUMP=MQ==\007'
+exec nvim -c 'set filetype=tex' -c 'VimtexCompile!' -- "$1")";
+        const QStringList args{"start", "--new-tab", "--cwd", QFileInfo(source).absolutePath(),
+                               "--", "/usr/bin/env", "-u", "DYLD_INSERT_LIBRARIES",
+                               "/bin/zsh", "-lic", launch, "sioyek", source};
+        if (!QProcess::startDetached(wezterm, args))
+            widget->show_error_message(L"Could not start WezTerm to open the LaTeX source.");
+    }
+};
+
 class SynctexSelectLineCommand : public Command {
     bool initialized = false;
     std::vector<DocumentRect> lines;
@@ -7937,6 +7974,7 @@ CommandManager::CommandManager(ConfigManager* config_manager) {
     register_command<ReloadNoFlickerCommand>();
     register_command<ReloadConfigCommand>();
     register_command<SynctexUnderCursorCommand>();
+    register_command<OpenLatexSourceCommand>();
     register_command<SynctexSelectLineCommand>();
     register_command<SynctexUnderRulerCommand>();
     register_command<SetStatusStringCommand>();

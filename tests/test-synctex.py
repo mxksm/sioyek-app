@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Test native SyncTeX clicks, split routing and command argument preservation."""
 import os
+import json
 from pathlib import Path
 import plistlib
 import shlex
@@ -81,7 +82,22 @@ AP=PV,\qquad a_{ij}=0\ \mathrm{unless}\ g_i\leq g_j,\qquad h_i<h_j.
     capture = project / 'capture.py'
     capture.write_text('import json,sys\nwith open(sys.argv[1], "a") as f: f.write(json.dumps(sys.argv[2:]) + "\\n")\n')
     env = os.environ.copy()
+    # Capture the WezTerm launch without opening a real tab on the user's desktop.
+    terminal = project / 'wezterm'
+    terminal.write_text('#!/usr/bin/env python3\nimport json, os, sys\n'
+                        'with open(os.environ["SIOYEK_TEST_TABS"], "a") as f: '
+                        'f.write(json.dumps(sys.argv[1:]) + "\\n")\n')
+    terminal.chmod(0o755)
+    tabs = project / 'tabs.jsonl'
+    env.update(PATH=str(project) + os.pathsep + env['PATH'], SIOYEK_TEST_TABS=str(tabs))
     env.update(SIOYEK_TEST_SOURCE=str(source), SIOYEK_TEST_CAPTURE=str(capture),
                SIOYEK_TEST_OUTPUT=str(project / 'jumps.jsonl'), SIOYEK_TEST_PYTHON=sys.executable)
     subprocess.run([str(binary), str(build / 'notes.pdf')], check=True,
                    timeout=120, env=env)
+    launches = [json.loads(line) for line in tabs.read_text().splitlines()]
+    assert len(launches) == 4
+    for args in launches:
+        assert args[:3] == ['start', '--new-tab', '--cwd']
+        assert Path(args[3]).resolve() == project.resolve()
+        assert Path(args[-1]).resolve() == source.resolve()
+        assert 'VimtexCompile!' in args[-3] and source.name not in args[-3]

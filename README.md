@@ -605,6 +605,12 @@ The command is `visual_select`; the older label picker remains available as `key
 
 ## Jump from a PDF to LaTeX source
 
+Press **`so`** (`open_latex_source`) to open the focused PDF's main `.tex` file
+in a new WezTerm tab. Neovim starts in the source directory and runs
+`:VimtexCompile!` to start continuous compilation. This also works when the
+editor is closed. Sioyek checks the compiler's `.fls` and SyncTeX files, then
+looks for a matching filename beside the PDF or one level above a build folder.
+
 On macOS, **Cmd+click** the PDF text to open the corresponding source location.
 Press **`sd`** in either pane to show two kinds of hints. Type the letters at
 the start of a line to jump to its source. Type the letters beside a LaTeX

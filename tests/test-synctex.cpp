@@ -38,6 +38,18 @@ static void run() {
         auto owner = windows.front();
         const auto source = qEnvironmentVariable("SIOYEK_TEST_SOURCE");
         const auto pdf = owner->doc()->get_path();
+        const auto pdf_path = QString::fromStdWString(pdf);
+        const auto main_file = QFileInfo(source).canonicalFilePath();
+        check(QFileInfo(latex_main_source(pdf_path)).canonicalFilePath() == main_file,
+            "SyncTeX identifies the main source in a parent directory");
+        auto build = QFileInfo(pdf_path).absoluteDir();
+        check(latex_main_source(build.filePath("unknown.pdf")).isEmpty(), "do not open an unrelated source");
+        QFile recorder(build.filePath("renamed.fls"));
+        check(recorder.open(QIODevice::WriteOnly), "create compiler record");
+        recorder.write("PWD " + QFileInfo(source).absolutePath().toUtf8() + "\nINPUT notes.tex\nINPUT chapter.tex\n");
+        recorder.close();
+        check(QFileInfo(latex_main_source(build.filePath("renamed.pdf"))).canonicalFilePath() == main_file,
+            "recorder identifies root input despite a different output name");
         auto math_page = owner->doc()->get_stext_with_page_number(owner->doc()->num_pages() - 1);
         auto visual_lines = get_source_line_rects(math_page);
         qInfo("Math fixture has %zu visual lines", visual_lines.size());
@@ -87,6 +99,8 @@ static void run() {
                         code >= Qt::Key_A && code <= Qt::Key_Z ? QString(QChar(code + (modifiers.testFlag(Qt::ShiftModifier) ? 0 : 32))) : QString());
                     QApplication::sendEvent(pane, &event);
                 };
+                key(Qt::Key_S); key(Qt::Key_O);
+                check(!pane->pending_command_instance, "so opens the project without a line prompt");
                 key(Qt::Key_S); key(Qt::Key_D);
                 check(pane->pending_command_instance && pane->pending_command_instance->get_name() == "synctex_select_line",
                     "sd waits for a line label instead of using the mouse");
@@ -140,6 +154,8 @@ static void run() {
         check(QFile::rename(aux + ".saved", aux), "restore aux file");
         // A missing map produces useful feedback, not a null-scanner crash.
         QFile::remove(QString::fromStdWString(pdf).replace(".pdf", ".synctex.gz"));
+        check(QFileInfo(latex_main_source(pdf_path)).canonicalFilePath() == main_file,
+            "same-name source works after cleaning build metadata");
         check(visible_latex_labels(owner->dv()).size() == 2, "hyperref destinations work without SyncTeX");
         auto pos = owner->dv()->document_to_window_pos_in_pixels_uncentered(location);
         check(owner->synctex_under_pos(pos).empty(), "missing SyncTeX does not jump");
@@ -156,7 +172,7 @@ static void run() {
 }
 static void schedule() { QTimer::singleShot(1200, qApp, run); }
 Q_COREAPP_STARTUP_FUNCTION(schedule)
-int main(int argc, char** argv) {
+int main(int, char** argv) {
     QStandardPaths::setTestModeEnabled(true);
     QTemporaryDir temp;
     qputenv("XDG_DATA_HOME", temp.path().toUtf8());

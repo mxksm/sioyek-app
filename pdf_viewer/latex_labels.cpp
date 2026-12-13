@@ -24,6 +24,50 @@ QString resolve_synctex_source(const QString& pdf, const QString& source) {
     return {};
 }
 
+QString latex_main_source(const QString& pdf) {
+    const QFileInfo output(pdf);
+    if (output.suffix().compare("pdf", Qt::CaseInsensitive)) return {};
+    const auto base = output.absoluteDir().filePath(output.completeBaseName());
+
+    // latexmk's recorder lists the root input before packages and chapters.
+    // Use the compiler's working directory even when the PDF is in build/.
+    QFile recorder(base + ".fls");
+    if (QFileInfo(recorder).isFile() && recorder.open(QIODevice::ReadOnly)) {
+        QDir root = output.absoluteDir();
+        while (!recorder.atEnd()) {
+            const auto line = QString::fromUtf8(recorder.readLine()).trimmed();
+            if (line.startsWith("PWD ")) root = QDir(line.mid(4));
+            if (!line.startsWith("INPUT ") || !line.endsWith(".tex", Qt::CaseInsensitive)) continue;
+            const QFileInfo input(root, line.mid(6));
+            if (input.isFile()) return input.absoluteFilePath();
+            break;
+        }
+    }
+#ifndef SIOYEK_ANDROID
+    if (QFileInfo::exists(base + ".synctex.gz") || QFileInfo::exists(base + ".synctex")) {
+        const auto path = output.absoluteFilePath().toUtf8();
+        std::unique_ptr<std::remove_pointer_t<synctex_scanner_p>, decltype(&synctex_scanner_free)>
+            scanner(synctex_scanner_new_with_output_file(path.constData(), nullptr, 1), synctex_scanner_free);
+        // Input 1 is the main file, even when the visible page came from an include.
+        const auto input = QString::fromUtf8(synctex_scanner_get_name(scanner.get(), 1));
+        if (input.endsWith(".tex", Qt::CaseInsensitive)) {
+            const auto source = resolve_synctex_source(pdf, input);
+            if (!source.isEmpty()) return source;
+        }
+    }
+#endif
+    // Cleaned projects often keep just the PDF and its matching source.
+    const QFileInfo sibling(base + ".tex");
+    if (sibling.isFile()) return sibling.absoluteFilePath();
+    auto dir = output.absoluteDir();
+    const QStringList build_dirs{"build", "out", "output", "latex.out", "_build"};
+    if (build_dirs.contains(dir.dirName(), Qt::CaseInsensitive) && dir.cdUp()) {
+        const QFileInfo parent(dir, sibling.fileName());
+        if (parent.isFile()) return parent.absoluteFilePath();
+    }
+    return {};
+}
+
 namespace {
 // The third field of a hyperref record often contains nested LaTeX commands.
 // Consume balanced groups without interpreting any TeX.
