@@ -5734,9 +5734,19 @@ public:
         // Pass the path as a positional argument, never as shell or Vim code.
         const QString launch = R"(printf '\033]1337;SetUserVar=SIOYEK_SOURCE_JUMP=MQ==\007'
 exec nvim -c 'set filetype=tex' -c 'VimtexCompile!' -- "$1")";
-        const QStringList args{"start", "--new-tab", "--cwd", QFileInfo(source).absolutePath(),
+        QStringList args{"start", "--new-tab", "--cwd", QFileInfo(source).absolutePath(),
                                "--", "/usr/bin/env", "-u", "DYLD_INSERT_LIBRARIES",
                                "/bin/zsh", "-lic", launch, "sioyek", source};
+#ifdef Q_OS_MACOS
+        // LaunchServices registers WezTerm with window managers on cold start.
+        // -n delivers --args even when running. WezTerm forwards --new-tab to
+        // the existing GUI when available. Resolve Homebrew's symlink first.
+        const auto bundle = QDir::cleanPath(QFileInfo(wezterm).canonicalPath() + "/../..");
+        if (bundle.endsWith(".app") && QFileInfo(bundle + "/Contents/MacOS/wezterm-gui").isExecutable()) {
+            args = QStringList{"-u", "DYLD_INSERT_LIBRARIES", "/usr/bin/open", "-n", "-a", bundle, "--args"} + args;
+            wezterm = "/usr/bin/env";
+        }
+#endif
         if (!QProcess::startDetached(wezterm, args))
             widget->show_error_message(L"Could not start WezTerm to open the LaTeX source.");
     }
