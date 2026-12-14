@@ -266,8 +266,9 @@ public:
     RecentTabSwitcher* recent_tab_switcher_ = nullptr;
     QTimer* recent_tab_switcher_timer_ = nullptr;
     bool recent_tab_switcher_ready_ = false;
-    void close_tab(const std::wstring& path);
-    void close_current_tab();
+    enum class AfterClose { MostRecent, Previous };
+    void close_tab(const std::wstring& path, AfterClose focus = AfterClose::MostRecent);
+    void close_current_tab(AfterClose focus = AfterClose::MostRecent);
     MainWidget* tab_owner() { return split_owner_ ? split_owner_ : this; }
     MainWidget* active_pane();
     void toggle_split(Qt::Orientation orientation = Qt::Horizontal);

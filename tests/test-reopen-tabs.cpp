@@ -44,6 +44,42 @@ static void run_test() {
     try {
         auto pane=windows.front(); pane->window_tabs={}; pane->closed_tabs_.clear();
         pane->open_document(path(0));
+        pane->open_document(path(5));
+        pane->open_document(path(8));
+        pane->select_tab(1);
+        auto browse = [&](int key, bool keep) {
+            Qt::KeyboardModifiers mods = Qt::ShiftModifier;
+            if (keep) mods |= Qt::ControlModifier;
+            QKeyEvent press(QEvent::KeyPress, key, mods, QString(QChar(key)));
+            QApplication::sendEvent(pane, &press);
+            settle();
+        };
+        browse(Qt::Key_L, false);
+        expect(pane, 6);
+        check(pane->window_tabs.paths() == std::vector<std::wstring>{path(0), path(6), path(8)}, "replace middle tab");
+        browse(Qt::Key_D, true);
+        expect(pane, 5);
+        check(pane->window_tabs.paths().size() == 4, "Cmd Shift D keeps current tab");
+        browse(Qt::Key_L, false);
+        expect(pane, 6);
+        check(pane->window_tabs.paths().size() == 4, "existing destination preserves both tabs");
+        browse(Qt::Key_L, true);
+        expect(pane, 7);
+        check(pane->window_tabs.paths().size() == 5, "Cmd Shift L adds a tab");
+        browse(Qt::Key_D, false);
+        expect(pane, 6);
+        auto close_left = [&] {
+            QKeyEvent event(QEvent::KeyPress, Qt::Key_W, Qt::ControlModifier | Qt::ShiftModifier, "W");
+            QApplication::sendEvent(pane, &event);
+            settle();
+        };
+        close_left();
+        expect(pane, 0); // The last visit was 7, but 0 is immediately left of 6.
+        close_left();
+        expect(pane, 8); // First tab falls back to its right neighbor.
+        pane->closed_tabs_.clear();
+        pane->window_tabs = {};
+        pane->open_document(path(0));
         for(int i=1;i<4;++i) pane->open_document(path(i));
         pane->select_tab(0);last_tab(pane);expect(pane,3);
         for(int i=4;i<12;++i) pane->open_document(path(i));

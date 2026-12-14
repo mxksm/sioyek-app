@@ -1334,7 +1334,7 @@ public:
 };
 
 namespace {
-void open_adjacent_pdf_in_directory(MainWidget* pane, int direction) {
+void open_adjacent_pdf_in_directory(MainWidget* pane, int direction, bool keep_tab) {
     if (!pane->doc()) return;
     const QFileInfo current(QString::fromStdWString(pane->doc()->get_path()));
     const QDir directory = current.dir();
@@ -1342,26 +1342,47 @@ void open_adjacent_pdf_in_directory(MainWidget* pane, int direction) {
     const auto index = files.indexOf(current.fileName());
     if (index < 0 || files.size() < 2) return;
     const auto next = (index + direction + files.size()) % files.size();
-    // Folder navigation belongs to the invoking pane. An external app launch
-    // instead finds any pane already displaying this path and focuses it.
-    pane->open_document(directory.filePath(files[next]).toStdWString());
+    const auto target = get_canonical_path(directory.filePath(files[next]).toStdWString());
+    if (target.empty() || target == pane->doc()->get_path()) return;
+    auto owner = pane->tab_owner();
+    const auto previous = pane->doc()->get_path();
+    const int slot = owner->window_tabs.index(previous);
+    const bool replace = !keep_tab && slot >= 0 && owner->window_tabs.index(target) < 0;
+    if (replace) {
+        QString error;
+        if (!owner->persist_workspace_reading_state(error))
+            qWarning("Could not save workspace reading state: %s", qPrintable(error));
+    }
+
+    // Open in the invoking pane even when the other pane displays the target.
+    pane->open_document(target);
+    if (!replace || !pane->doc() || pane->doc()->get_path() != target) return;
+
+    // The old tab may still be in use by the other pane. Directory browsing
+    // should neither change that pane nor fill the closed-tab stack.
+    auto other = pane == owner ? owner->split_pane_.data() : owner;
+    if (!other || !other->doc() || other->doc()->get_path() != previous) {
+        owner->window_tabs.remove(previous);
+        if (owner->split_pane_) owner->split_pane_->window_tabs.remove(previous);
+        if (owner->remembered_split_view_ && owner->remembered_split_view_->document_path == previous)
+            owner->remembered_split_view_.reset();
+    }
+    while (owner->window_tabs.index(target) > slot)
+        owner->window_tabs.move(target, -1);
+    owner->refresh_titlebar();
+    owner->persist(true);
 }
 }
 
-class NextFileInDirectoryCommand : public Command {
+template<int Direction, bool KeepTab>
+class DirectoryPdfCommand : public Command {
 public:
-    static inline const std::string cname = "next_file_in_directory";
-    static inline const std::string hname = "Open the next PDF in this folder in the current pane";
-    NextFileInDirectoryCommand(MainWidget* w) : Command(cname, w) {}
-    void perform() override { open_adjacent_pdf_in_directory(widget, 1); }
-};
-
-class PreviousFileInDirectoryCommand : public Command {
-public:
-    static inline const std::string cname = "previous_file_in_directory";
-    static inline const std::string hname = "Open the previous PDF in this folder in the current pane";
-    PreviousFileInDirectoryCommand(MainWidget* w) : Command(cname, w) {}
-    void perform() override { open_adjacent_pdf_in_directory(widget, -1); }
+    static inline const std::string cname = std::string(Direction > 0 ? "next" : "previous") +
+        "_file_in_directory" + (KeepTab ? "_new_tab" : "");
+    static inline const std::string hname = std::string(Direction > 0 ? "Open the next" : "Open the previous") +
+        " PDF in this folder" + (KeepTab ? " in a new tab" : " in the current tab");
+    DirectoryPdfCommand(MainWidget* w) : Command(cname, w) {}
+    void perform() override { open_adjacent_pdf_in_directory(widget, Direction, KeepTab); }
 };
 
 class NextItemCommand : public Command {
@@ -3273,6 +3294,15 @@ public:
     static inline const std::string hname = "Close current tab";
     CloseTabCommand(MainWidget* w) : Command(cname, w) {}
     void perform() override { widget->close_current_tab(); }
+    bool requires_document() override { return false; }
+};
+
+class CloseTabGoLeftCommand : public Command {
+public:
+    static inline const std::string cname = "close_tab_go_left";
+    static inline const std::string hname = "Close current tab and select the tab to its left";
+    CloseTabGoLeftCommand(MainWidget* w) : Command(cname, w) {}
+    void perform() override { widget->close_current_tab(MainWidget::AfterClose::Previous); }
     bool requires_document() override { return false; }
 };
 
@@ -7716,8 +7746,10 @@ CommandManager::CommandManager(ConfigManager* config_manager) {
     register_command<GotoLoadedDocumentCommand>();
     register_command<GotoNextTabCommand>();
     register_command<GotoPrevTabCommand>();
-    register_command<NextFileInDirectoryCommand>();
-    register_command<PreviousFileInDirectoryCommand>();
+    register_command<DirectoryPdfCommand<1, false>>();
+    register_command<DirectoryPdfCommand<-1, false>>();
+    register_command<DirectoryPdfCommand<1, true>>();
+    register_command<DirectoryPdfCommand<-1, true>>();
     register_command<NextItemCommand>();
     register_command<PrevItemCommand>();
     register_command<ToggleTextMarkCommand>();
@@ -7965,6 +7997,7 @@ CommandManager::CommandManager(ConfigManager* config_manager) {
     register_command<FocusPaneCommand<2>>();
     register_command<FocusPaneCommand<3>>();
     register_command<CloseTabCommand>();
+    register_command<CloseTabGoLeftCommand>();
     register_command<ReopenClosedTabCommand>();
     register_command<MoveTabCommand<-1>>();
     register_command<MoveTabCommand<1>>();

@@ -159,7 +159,7 @@ void MainWidget::move_current_tab(int direction) {
     owner->persist(true);
 }
 
-void MainWidget::close_current_tab() {
+void MainWidget::close_current_tab(AfterClose focus) {
     // A failed open may already have fallen back to the canvas. Remove stale
     // entries too, so closing cannot leave an unreachable tab behind.
     const auto current = doc() ? doc()->get_path() : std::wstring();
@@ -168,7 +168,7 @@ void MainWidget::close_current_tab() {
     for (const auto& path : paths) {
         if (!QFileInfo::exists(QString::fromStdWString(path))) {
             removed_current |= path == current;
-            close_tab(path);
+            close_tab(path, path == current ? focus : AfterClose::MostRecent);
         }
     }
     if (removed_current) return;
@@ -182,11 +182,11 @@ void MainWidget::close_current_tab() {
         owner->persist(true);
         return;
     }
-    if (doc()) close_tab(doc()->get_path());
+    if (doc()) close_tab(doc()->get_path(), focus);
     else open_blank_canvas();
 }
 
-void MainWidget::close_tab(const std::wstring& path) {
+void MainWidget::close_tab(const std::wstring& path, AfterClose focus) {
     MainWidget* owner = tab_owner();
     int index = owner->window_tabs.index(path);
     if (index < 0) { persist(true); return; }
@@ -217,7 +217,8 @@ void MainWidget::close_tab(const std::wstring& path) {
     if (owner->closed_tabs_.size() >= 100) owner->closed_tabs_.erase(owner->closed_tabs_.begin());
     owner->closed_tabs_.push_back(std::move(closed));
     auto paths = owner->window_tabs.paths();
-    const auto next = paths.empty() ? blank_canvas_path().toStdWString() : paths[std::max(0, owner->window_tabs.active())];
+    const int next_index = focus == AfterClose::Previous ? index - 1 : owner->window_tabs.active();
+    const auto next = paths.empty() ? blank_canvas_path().toStdWString() : paths[std::max(0, next_index)];
     for (auto pane : panes)
         if (pane->doc() && pane->doc()->get_path() == path) pane->open_document(next);
     owner->refresh_titlebar();

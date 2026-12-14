@@ -18,7 +18,7 @@ current theme.
   `next_file_in_directory` / `previous_file_in_directory` (Shift+L / Shift+D in
   the companion configuration) browse PDFs alphabetically in the current folder,
   wrapping at the ends and opening directly in the focused pane even if the other
-  pane already displays that PDF.
+  pane already displays that PDF. Shift+L/D reuse the current tab for new files. Cmd+Shift+L/D keep it open and add a tab. Both shortcuts reuse existing tabs.
 - **Drawing and annotations.** Smooth freehand ink, configurable pen colors and
   width, chronological undo across pages, redo, and text boxes. The brush eraser
   removes the touched portions of strokes. Hold the right mouse button in drawing
@@ -98,6 +98,7 @@ These are the macOS bindings supplied by the
 | Action | Shortcut |
 | --- | --- |
 | Open the blank canvas / close the current tab | Cmd+T / Cmd+W or `Space x` |
+| Close and select the tab to the left (right if first) | Cmd+Shift+W |
 | Reopen the last closed tab | Cmd+Shift+T or `u` |
 | Select a numbered tab | Cmd+1–8 |
 | Select the last tab | Cmd+9 |
