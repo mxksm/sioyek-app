@@ -3263,6 +3263,14 @@ public:
     bool requires_document() override { return false; }
 };
 
+class PasteDrawingCommand : public Command {
+public:
+    static inline const std::string cname = "paste_drawing";
+    static inline const std::string hname = "Paste drawing at pane center";
+    PasteDrawingCommand(MainWidget* w) : Command(cname, w) {}
+    void perform() override { InkLasso::paste_at_center(widget); }
+};
+
 class InkLassoCommand : public Command {
 public:
     static inline const std::string cname = "toggle_ink_lasso";
@@ -7991,6 +7999,7 @@ CommandManager::CommandManager(ConfigManager* config_manager) {
     register_command<AdjustSplitDividerCommand<0>>();
     register_command<LinkedNavigationCommand>();
     register_command<InkLassoCommand>();
+    register_command<PasteDrawingCommand>();
     register_command<FocusPaneCommand<-1>>();
     register_command<FocusPaneCommand<0>>();
     register_command<FocusPaneCommand<1>>();

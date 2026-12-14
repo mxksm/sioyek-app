@@ -349,6 +349,21 @@ static void run(){try{
     check(pane->lasso_enabled_,"Escape cancels register prefix before leaving lasso");
     doc->persist_drawings();doc->load_drawings();check(doc->get_page_drawings(0).size()==2,"pasted group survives save/reload");
     pane->stop_ink_lasso();
+    for (int i=0; i<2; ++i) {
+        inkkey(pane,Qt::Key_P,"p");
+        check(doc->get_page_drawings(0).size()==4 && pane->lasso_enabled_ && pane->ink_lasso_->has_selection(),
+            "p reuses the ink register after leaving the lasso");
+        inkkey(pane,Qt::Key_U,"u");
+        check(doc->get_page_drawings(0).size()==2,"u undoes the pasted group");
+        inkkey(pane,Qt::Key_Escape,"");
+        check(!pane->lasso_enabled_,"Escape leaves lasso after undo");
+    }
+    pane->toggle_ink_lasso();
+    inkkey(pane,Qt::Key_G,"g");inkkey(pane,Qt::Key_P,"p");
+    check(pane->text_command_line_edit_container->isVisible() && doc->get_page_drawings(0).size()==2,
+        "gp opens the page prompt without pasting in lasso mode");
+    pane->handle_escape();
+    pane->stop_ink_lasso();
     pane->toggle_split();settle();auto destination=pane->split_pane_.data();
     destination->open_document(first.toStdWString());destination->toggle_ink_lasso();
     auto destdoc=destination->doc();destdoc->delete_all_drawings();

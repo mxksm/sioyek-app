@@ -110,6 +110,17 @@ bool InkLasso::yank(bool cut, char reg) {
     pane_->set_status_message(cut?L"Ink cut":L"Ink yanked");
     return true;
 }
+void InkLasso::paste_at_center(MainWidget* pane, char reg) {
+    if (!pane->doc() || pane->is_rotated() || pane->is_scratchpad_mode()) return;
+    if (!ink_registers.count(reg)) {
+        pane->set_status_message(L"Ink register is empty");
+        return;
+    }
+    if (!pane->lasso_enabled_) pane->toggle_ink_lasso();
+    const auto center = pane->central_widget->mapTo(pane, pane->central_widget->rect().center());
+    pane->ink_lasso_->paste(pane->laser_position(center), reg);
+}
+
 bool InkLasso::paste(QPointF center, char reg) {
     if (!pane_->doc() || pane_->is_rotated() || drag_!=Drag::None) return false;
     auto it=ink_registers.find(reg);
@@ -158,8 +169,7 @@ bool InkLasso::handle_key(QKeyEvent* event) {
     // Holding an operator must not create many pastes or cut the following selection.
     if (event->isAutoRepeat()) return true;
     if (key==Qt::Key_P) {
-        const QPointF center=pane_->central_widget->mapTo(pane_,pane_->central_widget->rect().center());
-        paste(pane_->laser_position(center),reg);
+        paste_at_center(pane_, reg);
     } else yank(key==Qt::Key_D,reg);
     return true;
 }

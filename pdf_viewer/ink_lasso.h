@@ -25,6 +25,7 @@ public:
     void release(QPointF point);
     void clear();
     bool yank(bool cut = false, char reg = '"');
+    static void paste_at_center(MainWidget* pane, char reg = '"');
     bool paste(QPointF center, char reg = '"');
     bool handle_key(QKeyEvent* event);
     bool cancel_drag();
