@@ -83,7 +83,11 @@ AP=PV,\qquad a_{ij}=0\ \mathrm{unless}\ g_i\leq g_j,\qquad h_i<h_j.
     capture.write_text('import json,sys\nwith open(sys.argv[1], "a") as f: f.write(json.dumps(sys.argv[2:]) + "\\n")\n')
     env = os.environ.copy()
     # Capture the WezTerm launch without opening a real tab on the user's desktop.
-    terminal = project / 'wezterm'
+    macos = project / 'WezTerm.app' / 'Contents' / 'MacOS'
+    macos.mkdir(parents=True)
+    terminal = macos / 'wezterm'
+    (macos / 'wezterm-gui').symlink_to(terminal)
+    (project / 'wezterm').symlink_to(terminal)
     terminal.write_text('#!/usr/bin/env python3\nimport json, os, sys\n'
                         'with open(os.environ["SIOYEK_TEST_TABS"], "a") as f: '
                         'f.write(json.dumps(sys.argv[1:]) + "\\n")\n')
@@ -97,7 +101,7 @@ AP=PV,\qquad a_{ij}=0\ \mathrm{unless}\ g_i\leq g_j,\qquad h_i<h_j.
     launches = [json.loads(line) for line in tabs.read_text().splitlines()]
     assert len(launches) == 4
     for args in launches:
-        assert args[:3] == ['start', '--new-tab', '--cwd']
-        assert Path(args[3]).resolve() == project.resolve()
+        assert args[:4] == ['cli', '--no-auto-start', 'spawn', '--cwd']
+        assert Path(args[4]).resolve() == project.resolve()
         assert Path(args[-1]).resolve() == source.resolve()
         assert 'VimtexCompile!' in args[-3] and source.name not in args[-3]

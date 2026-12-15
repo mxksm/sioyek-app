@@ -5776,13 +5776,24 @@ exec nvim -c 'set filetype=tex' -c 'VimtexCompile!' -- "$1")";
                                "--", "/usr/bin/env", "-u", "DYLD_INSERT_LIBRARIES",
                                "/bin/zsh", "-lic", launch, "sioyek", source};
 #ifdef Q_OS_MACOS
-        // LaunchServices registers WezTerm with window managers on cold start.
-        // -n delivers --args even when running. WezTerm forwards --new-tab to
-        // the existing GUI when available. Resolve Homebrew's symlink first.
+        // Ask the running GUI for a tab without registering a second Dock app.
+        // Keep LaunchServices for cold starts so yabai sees the new window.
         const auto bundle = QDir::cleanPath(QFileInfo(wezterm).canonicalPath() + "/../..");
         if (bundle.endsWith(".app") && QFileInfo(bundle + "/Contents/MacOS/wezterm-gui").isExecutable()) {
-            args = QStringList{"-u", "DYLD_INSERT_LIBRARIES", "/usr/bin/open", "-n", "-a", bundle, "--args"} + args;
-            wezterm = "/usr/bin/env";
+            const QString openTab = R"sh(
+unset DYLD_INSERT_LIBRARIES WEZTERM_PANE WEZTERM_UNIX_SOCKET
+cli=$1
+bundle=$2
+shift 2
+"$cli" cli --no-auto-start spawn "$@" >/dev/null && exit 0
+# The GUI may still be running with no open windows.
+if /usr/bin/pgrep -ix -u "$(id -u)" wezterm-gui >/dev/null; then
+    exec "$cli" start --new-tab "$@"
+fi
+exec /usr/bin/open -a "$bundle" --args start --new-tab "$@"
+)sh";
+            args = QStringList{"-c", openTab, "sioyek", wezterm, bundle} + args.mid(2);
+            wezterm = "/bin/sh";
         }
 #endif
         if (!QProcess::startDetached(wezterm, args))
