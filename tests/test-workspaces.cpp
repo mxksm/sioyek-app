@@ -187,8 +187,10 @@ static void run() {
         qApp->installEventFilter(&spy);
         const auto mods = Qt::ControlModifier | Qt::ShiftModifier;
         QKeyEvent pressP(QEvent::KeyPress, Qt::Key_P, mods, "P");
-        QApplication::sendEvent(QApplication::focusWidget(), &pressP);
+        auto pdfFocus = QApplication::focusWidget();
+        QApplication::sendEvent(pdfFocus, &pressP);
         settle(400);
+        check(QApplication::focusWidget() == pdfFocus && owner->active_pane()->current_widget_stack.empty(), "held P leaves focus on PDF and picker hidden");
         check(spy.paints == 0, "holding P past 250 ms keeps picker hidden");
         key(Qt::Key_Return, mods);
         QKeyEvent releaseP(QEvent::KeyRelease, Qt::Key_P, Qt::NoModifier);

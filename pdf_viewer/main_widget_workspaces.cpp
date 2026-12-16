@@ -12,32 +12,40 @@
 extern bool FUZZY_SEARCHING;
 
 namespace {
-class WorkspacePicker final : public DocumentPicker {
+// Do not construct the picker until release: even a masked search field
+// can acquire focus and draw a native focus ring outside the widget.
+class WorkspaceKeyHold final : public QObject {
+    MainWidget* pane_;
 public:
-    using DocumentPicker::DocumentPicker;
-
-    void wait_for_p_release() {
-        // Keep keyboard focus without painting or intercepting mouse clicks.
-        setMask(QRegion(-1, -1, 1, 1));
+    WorkspaceKeyHold(MainWidget* pane, QWidget* target) : QObject(pane), pane_(pane) {
+        target->installEventFilter(this);
     }
 
-    bool eventFilter(QObject* object, QEvent* event) override {
-        if (object == line_edit && !mask().isEmpty()) {
-            if (event->type() == QEvent::FocusOut) clearMask();
-            if (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease) {
-                auto key = static_cast<QKeyEvent*>(event);
-                if (key->key() == Qt::Key_P) {
-                    if (event->type() == QEvent::KeyRelease && !key->isAutoRepeat()) clearMask();
-                    return true;
-                }
-                if (event->type() == QEvent::KeyPress && key->key() != Qt::Key_Escape) {
-                    if (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter)
-                        on_select(get_view()->currentIndex());
-                    return true;
-                }
-            }
+    bool eventFilter(QObject* target, QEvent* event) override {
+        if (event->type() == QEvent::FocusOut) {
+            target->removeEventFilter(this);
+            deleteLater();
+            pane_->pending_command_instance.reset();
+            return false;
         }
-        return DocumentPicker::eventFilter(object, event);
+        if (event->type() != QEvent::KeyPress && event->type() != QEvent::KeyRelease) return false;
+        auto key = static_cast<QKeyEvent*>(event);
+        if (key->isAutoRepeat()) return true;
+        const bool release = event->type() == QEvent::KeyRelease && key->key() == Qt::Key_P;
+        const bool enter = key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter;
+        if (!release && !(event->type() == QEvent::KeyPress && (enter || key->key() == Qt::Key_Escape)))
+            return true;
+
+        target->removeEventFilter(this);
+        deleteLater();
+        auto& command = pane_->pending_command_instance;
+        if (!command) return true;
+        if (release) pane_->handle_open_workspace();
+        else if (enter) {
+            command->set_generic_requirement(QString());
+            pane_->advance_command(std::move(command));
+        } else command.reset();
+        return true;
     }
 };
 
@@ -225,6 +233,11 @@ void MainWidget::handle_open_workspace() {
     std::vector<persistence::WorkspaceSummary> saved;
     QString error;
     if (!workspace_store().list(saved, error)) { show_error_message(error.toStdWString()); return; }
+    auto target = QApplication::focusWidget();
+    if (workspace_p_pressed_ && target && !saved.empty() && saved.front().name.isEmpty()) {
+        new WorkspaceKeyHold(this, target);
+        return;
+    }
     std::vector<DocumentPickerEntry> entries;
     for (const auto& entry : saved) {
         const auto label = entry.name.isEmpty() ? QString("Previous session (automatic)") : entry.name;
@@ -232,7 +245,7 @@ void MainWidget::handle_open_workspace() {
             .arg(entry.panes == 2 ? "split view" : "single pane");
         entries.push_back({label, description, {}, entry.name, false});
     }
-    auto picker = new WorkspacePicker("Workspaces", FUZZY_SEARCHING, this, std::move(entries),
+    set_current_widget(new DocumentPicker("Workspaces", FUZZY_SEARCHING, this, std::move(entries),
         [this](QString name) {
             if (pending_command_instance) {
                 pending_command_instance->set_generic_requirement(name);
@@ -247,9 +260,7 @@ void MainWidget::handle_open_workspace() {
             if (!name.isEmpty() && tab_owner()->workspace_name_ == name)
                 tab_owner()->workspace_name_.clear();
             return true;
-        }, false);
-    if (workspace_p_pressed_ && !saved.empty() && saved.front().name.isEmpty()) picker->wait_for_p_release();
-    set_current_widget(picker);
+        }, false));
     show_current_widget();
 }
 
