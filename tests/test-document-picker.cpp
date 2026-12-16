@@ -84,8 +84,11 @@ static DocumentPicker* picker(MainWidget* pane, bool filesystem) {
     check(widget->findChild<QLineEdit*>()->isReadOnly() &&
         widget->findChild<QLabel*>("documentPickerMode")->text() == "NORMAL", "picker opens in normal mode");
     const auto host = pane->tab_owner();
-    check(widget->parentWidget() == host && host->rect().contains(widget->geometry()) &&
-        (widget->geometry().center() - host->rect().center()).manhattanLength() <= 2, "picker centered over whole window");
+    auto available = host->rect().adjusted(24, 24, -24, -24);
+    if (auto tabs = host->floating_tabs_; tabs && tabs->isVisible())
+        available.setTop(std::max(available.top(), tabs->geometry().bottom() + 13));
+    check(widget->parentWidget() == host && available.contains(widget->geometry()) &&
+        (widget->geometry().center() - available.center()).manhattanLength() <= 2, "picker centered below visible tabs");
     return widget;
 }
 static void search(DocumentPicker* widget, const QString& query, const QString& expected) {
@@ -572,11 +575,12 @@ static void run() {
             pdf(path, "", QString("Large library fixture %1").arg(i));
             pane->open_document(path.toStdWString()); settle(30);
         }
-        pane->resize(1000, 1000); settle();
+        // Exercise overflow below the picker height cap.
+        pane->resize(1000, 700); settle();
         for (const bool filesystem : {false, true}) {
             auto large = picker(pane, filesystem);
             settle(300);
-            check(large->height() == pane->height() - 48, "large lists use available window height");
+            check(large->geometry().bottom() == pane->rect().bottom() - 24, "large lists use available window height");
             auto view = large->get_view();
             check(view->verticalScrollBar()->maximum() > 0, "large lists retain overflow scrolling");
             view->scrollToTop();

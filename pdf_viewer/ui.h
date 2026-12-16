@@ -811,7 +811,8 @@ struct DocumentPickerEntry {
 class PickerVimEditor;
 
 class DocumentPicker : public BaseSelectorWidget, public ConfigFileChangeListener {
-    QStandardItemModel* model_;
+    class Results;
+    Results* model_;
     PdfPickerPreview* preview_ = nullptr;
     QLabel* heading_;
     QLabel* search_mode_hint_;
@@ -820,6 +821,7 @@ class DocumentPicker : public BaseSelectorWidget, public ConfigFileChangeListene
     std::unique_ptr<PickerVimEditor> vim_editor_;
     QTimer refresh_timer_;
     std::shared_ptr<int> indexing_lifetime_;
+    QMultiHash<QString, int> title_rows_;
     std::function<void(QString)> on_done_;
     std::function<bool(QString)> on_delete_;
     std::function<void(QString)> on_preview_;

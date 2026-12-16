@@ -3159,10 +3159,19 @@ constexpr int PickerEntryRole = Qt::UserRole + 20;
 constexpr int PickerTitleRole = Qt::UserRole + 21;
 
 QString search_key(QString text) {
+    if (text.isEmpty()) return {};
+    static const QRegularExpression marks("[\\p{M}]");
+    static const QRegularExpression separators("[^\\p{L}\\p{N}]+");
     text = text.normalized(QString::NormalizationForm_KD).toCaseFolded();
-    text.remove(QRegularExpression("[\\p{M}]"));
-    text.replace(QRegularExpression("[^\\p{L}\\p{N}]+"), " ");
+    text.remove(marks);
+    text.replace(separators, " ");
     return text.simplified();
+}
+
+void prepare_picker_search(DocumentPickerEntry& entry, bool document_entries_) {
+    entry.search_name = search_key(document_entries_ ? QFileInfo(entry.path).fileName() : entry.path);
+    entry.search_title = search_key(entry.title);
+    entry.search_other = search_key(entry.path + " " + entry.words + " " + entry.snippet + (entry.page >= 0 ? QString(" page %1").arg(entry.page + 1) : QString()));
 }
 
 int document_match(const DocumentPickerEntry& entry, const QString& query, bool fuzzy) {
@@ -3555,6 +3564,53 @@ bool FloatingTextPrompt::eventFilter(QObject* object, QEvent* event) {
     return true;
 }
 
+// Keep all matching rows navigable immediately. Format filenames, folder
+// labels and tooltips only when the view requests them.
+class DocumentPicker::Results final : public QAbstractListModel {
+    DocumentPicker* picker_;
+    PathPresentation paths_;
+    std::vector<std::pair<int, int>> matches_;
+public:
+    explicit Results(DocumentPicker* picker) : QAbstractListModel(picker), picker_(picker) {}
+    void replace(std::vector<std::pair<int, int>> matches) {
+        beginResetModel();
+        matches_ = std::move(matches);
+        paths_ = PathPresentation();
+        endResetModel();
+    }
+    int rowCount(const QModelIndex& parent = {}) const override {
+        return parent.isValid() ? 0 : int(matches_.size());
+    }
+    QVariant data(const QModelIndex& index, int role) const override {
+        if (!index.isValid() || index.row() >= rowCount()) return {};
+        const int row = matches_[index.row()].first;
+        if (row >= int(picker_->entries_.size())) return {};
+        if (role == PickerEntryRole) return row;
+        const auto& entry = picker_->entries_[row];
+        if (role == Qt::ToolTipRole)
+            return picker_->document_entries_ ? paths_.display(entry.path) : entry.path;
+        if (role == Qt::DisplayRole || role == Qt::EditRole) {
+            QString name = picker_->document_entries_ ? QFileInfo(entry.path).fileName() : entry.path;
+            if (name.isEmpty()) name = entry.path;
+            if (entry.directory) name += '/';
+            if (entry.page >= 0 && !picker_->content_results_) name += QString("  ·  p. %1").arg(entry.page+1);
+            return name;
+        }
+        if (role != PickerTitleRole) return {};
+        QString subtitle = entry.title.simplified();
+        if (picker_->show_folders_) {
+            QString folder = QFileInfo(entry.path).absolutePath();
+            if (!picker_->location_.isEmpty()) folder = QDir(picker_->location_).relativeFilePath(folder);
+            else folder = paths_.display(folder);
+            if (QDir::isAbsolutePath(folder) && folder.startsWith(QDir::homePath() + '/')) folder.replace(0, QDir::homePath().size(), "~");
+            subtitle = folder + (subtitle.isEmpty() ? QString() : "  ·  " + subtitle);
+        }
+        if (picker_->content_results_) subtitle += QString("  ·  %1 matching page%2").arg(entry.matching_pages.size()).arg(entry.matching_pages.size()==1 ? "" : "s");
+        else if (!entry.snippet.isEmpty()) subtitle = entry.snippet;
+        return subtitle;
+    }
+};
+
 DocumentPicker::DocumentPicker(QString heading, bool fuzzy, MainWidget* pane,
     std::vector<DocumentPickerEntry> entries, std::function<void(QString)> on_done,
     std::function<bool(QString)> on_delete, bool document_entries, QString non_document_kind) :
@@ -3616,7 +3672,7 @@ DocumentPicker::DocumentPicker(QString heading, bool fuzzy, MainWidget* pane,
         results->addWidget(preview_, 1);
         layout->insertLayout(2, results, 1);
     }
-    model_ = new QStandardItemModel(this);
+    model_ = new Results(this);
     proxy_model->setParent(this);
     proxy_model->setSourceModel(model_);
     abstract_item_view->setFont(text_font);
@@ -3635,18 +3691,19 @@ DocumentPicker::DocumentPicker(QString heading, bool fuzzy, MainWidget* pane,
         [this](const QString& path, const QString& title, const QString& words) {
             if (!document_entries_ || content_results_) return;
             bool changed = false;
-            for (auto& entry : entries_) if (entry.path == path) {
+            for (int row : title_rows_.values(path)) {
+                auto& entry = entries_[row];
+                if ((title.isEmpty() || entry.title == title) && entry.words == words) continue;
                 if (!title.isEmpty()) entry.title = title;
                 entry.words = words;
-                entry.search_title = search_key(entry.title);
-                entry.search_other = search_key(entry.path + " " + words + " " + entry.snippet + (entry.page >= 0 ? QString(" page %1").arg(entry.page + 1) : QString()));
+                prepare_picker_search(entry, document_entries_);
                 changed = true;
             }
             if (changed && !refresh_timer_.isActive()) refresh_timer_.start();
         });
     parentWidget()->installEventFilter(this);
-    set_entries(std::move(entries));
     on_config_file_changed();
+    set_entries(std::move(entries));
 }
 DocumentPicker::~DocumentPicker() { indexing_lifetime_.reset(); }
 void DocumentPicker::set_live_preview(const QString& selected, std::function<void(QString)> preview,
@@ -3667,10 +3724,10 @@ bool DocumentPicker::search_insert_mode() const { return vim_editor_->inserting(
 void DocumentPicker::set_entries(std::vector<DocumentPickerEntry> entries, const QString& selected) {
     indexing_lifetime_ = std::make_shared<int>(0);
     entries_ = std::move(entries);
-    for (auto& entry : entries_) {
-        entry.search_name = search_key(document_entries_ ? QFileInfo(entry.path).fileName() : entry.path);
-        entry.search_title = search_key(entry.title);
-        entry.search_other = search_key(entry.path + " " + entry.words + " " + entry.snippet + (entry.page >= 0 ? QString(" page %1").arg(entry.page + 1) : QString()));
+    title_rows_.clear();
+    for (int row = 0; row < int(entries_.size()) && !content_results_; ++row) {
+        auto& entry = entries_[row];
+        if (document_entries_ && !entry.directory) title_rows_.insert(entry.path, row);
     }
     rebuild_results(false,selected);
     for (const auto& entry : entries_) if (document_entries_ && !content_results_ && !entry.directory)
@@ -3681,45 +3738,30 @@ void DocumentPicker::rebuild_results(bool preserve_selection, QString selected) 
     auto current = abstract_item_view->currentIndex();
     if (preserve_selection && current.isValid()) selected = entries_[current.data(PickerEntryRole).toInt()].value;
     const QString query = search_key(line_edit->text());
+    const auto phrase = exact_matching_ ? normalized_pdf_phrase(line_edit->text()) : QString();
+    const bool rank = !content_results_ && !exact_matching_ && !query.isEmpty();
     std::vector<std::pair<int, int>> matches;
+    matches.reserve(entries_.size());
     for (int i = 0; i < int(entries_.size()); ++i) {
-        const auto& entry = entries_[i];
-        int score = content_results_ ? 1 : document_match(entry, query, fuzzy_);
-        if (!content_results_ && exact_matching_) {
-            const auto phrase = normalized_pdf_phrase(line_edit->text());
+        auto& entry = entries_[i];
+        int score = 1;
+        if (rank) {
+            if (entry.search_name.isNull()) prepare_picker_search(entry, document_entries_);
+            score = document_match(entry, query, fuzzy_);
+        } else if (!content_results_ && exact_matching_) {
             score = phrase.isEmpty() || normalized_pdf_phrase(entry.path).contains(phrase,Qt::CaseInsensitive) ||
                 normalized_pdf_phrase(entry.title).contains(phrase,Qt::CaseInsensitive) ||
                 normalized_pdf_phrase(entry.words).contains(phrase,Qt::CaseInsensitive);
         }
         if (score) matches.push_back({i, score});
     }
-    std::stable_sort(matches.begin(), matches.end(), [](auto a, auto b) { return a.second > b.second; });
-    model_->clear();
+    if (rank) std::stable_sort(matches.begin(), matches.end(), [](auto a, auto b) { return a.second > b.second; });
     int selection = 0;
-    const PathPresentation paths;
-    for (const auto& match : matches) {
-        const auto& entry = entries_[match.first];
-        QString name = document_entries_ ? QFileInfo(entry.path).fileName() : entry.path;
-        if (name.isEmpty()) name = entry.path;
-        if (entry.directory) name += '/';
-        if (entry.page >= 0 && !content_results_) name += QString("  ·  p. %1").arg(entry.page+1);
-        auto item = new QStandardItem(name);
-        item->setData(match.first, PickerEntryRole);
-        QString subtitle = entry.title.simplified();
-        if (show_folders_) {
-            QString folder = QFileInfo(entry.path).absolutePath();
-            if (!location_.isEmpty()) folder = QDir(location_).relativeFilePath(folder);
-            else folder = paths.display(folder);
-            if (QDir::isAbsolutePath(folder) && folder.startsWith(QDir::homePath() + '/')) folder.replace(0, QDir::homePath().size(), "~");
-            subtitle = folder + (subtitle.isEmpty() ? QString() : "  ·  " + subtitle);
-        }
-        if (content_results_) subtitle += QString("  ·  %1 matching page%2").arg(entry.matching_pages.size()).arg(entry.matching_pages.size()==1 ? "" : "s");
-        else if (!entry.snippet.isEmpty()) subtitle = entry.snippet;
-        item->setData(subtitle, PickerTitleRole);
-        item->setToolTip(document_entries_ ? paths.display(entry.path) : entry.path);
-        if (!selected.isEmpty() && entry.value == selected) selection = model_->rowCount();
-        model_->appendRow(item);
+    if (!selected.isEmpty()) {
+        for (int row = 0; row < int(matches.size()); ++row)
+            if (entries_[matches[row].first].value == selected) { selection = row; break; }
     }
+    model_->replace(std::move(matches));
     abstract_item_view->setCurrentIndex(proxy_model->index(selection, 0));
     abstract_item_view->scrollTo(abstract_item_view->currentIndex());
     update_geometry(); update_detail();
@@ -3745,7 +3787,12 @@ void DocumentPicker::on_delete(const QModelIndex& source, const QModelIndex& sel
     if (!on_delete_(value)) return;
     // Use the visible result order, including searches, rather than history order.
     const int selected_row = selected.row();
+    const auto removed_path = entries_[row].path;
     entries_.erase(entries_.begin() + row);
+    if (!title_rows_.isEmpty()) {
+        title_rows_.remove(removed_path, row);
+        for (auto& index : title_rows_) if (index > row) --index;
+    }
     rebuild_results();
     // The next result moves into the deleted row; at the end, use the new last row.
     const auto next = proxy_model->index(std::min(selected_row, proxy_model->rowCount() - 1), 0);
@@ -4032,7 +4079,8 @@ LibrarySelector::LibrarySelector(bool fuzzy, std::function<void(QString)> on_don
 void LibrarySelector::update_search_mode() {
     content_results_ = contents_;
     fuzzy_preview_ = !exact_matching_;
-    set_search_heading(exact_matching_ ? "Exact matching" : "Fuzzy matching",
+    const QString scope = contents_ ? "PDF contents" : "Filenames & titles";
+    set_search_heading(scope + (exact_matching_ ? " · Exact matching" : " · Fuzzy matching"),
         exact_matching_ ? "Tab → Fuzzy matching" : "Tab → Exact matching");
     line_edit->setPlaceholderText(contents_ ? "Search PDF contents…" : "Search filenames, titles or folders…");
 }
@@ -4062,15 +4110,18 @@ void LibrarySelector::refresh() {
     for (const auto& root : roots_) PdfLibraryIndex::instance()->request(root);
 }
 void LibrarySelector::apply_snapshots() {
-    QSet<QString> unique_paths;
+    QStringList paths;
     QStringList errors;
     for (const auto& root : roots_) {
         const auto snapshot = snapshots_.value(root);
-        for (const auto& path : snapshot.paths) unique_paths.insert(path);
+        paths.append(snapshot.paths);
         if (!snapshot.error.isEmpty()) errors.append(snapshot.error);
     }
-    QStringList paths(unique_paths.begin(), unique_paths.end());
-    paths.sort(Qt::CaseInsensitive);
+    // Each root is already sorted by the scanner.
+    if (roots_.size() > 1) {
+        paths.removeDuplicates();
+        paths.sort(Qt::CaseInsensitive);
+    }
     if (snapshots_.size() < roots_.size()) empty_message_ = "Scanning library folders…";
     else empty_message_ = errors.isEmpty() ? "No PDFs in " + roots_.join("; ") : errors.join("; ");
     line_edit->setToolTip(roots_.join("\n") + (errors.isEmpty() ? QString() : "\n\n" + errors.join("\n")));

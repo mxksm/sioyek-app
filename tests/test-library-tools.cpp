@@ -185,9 +185,9 @@ static void run(){try{
         QApplication::sendEvent(modeEdit,&event);
     };
     auto modeHeading=[&]{return modes->findChild<QLabel*>()->text();};
-    check(modeHeading()=="Fuzzy matching", "content search defaults to fuzzy matching");
+    check(modeHeading()=="PDF contents · Fuzzy matching", "content search defaults to fuzzy matching");
     modeKey(Qt::Key_Tab);
-    check(modeEdit->isReadOnly() && modeHeading()=="Exact matching",
+    check(modeEdit->isReadOnly() && modeHeading()=="PDF contents · Exact matching",
           "Tab switches to exact matching while retaining normal mode");
     modeKey(Qt::Key_I,"i");
     for(const auto c:QString("spectral sequence")) modeKey(c.toUpper().unicode(),QString(c));
@@ -204,12 +204,12 @@ static void run(){try{
     check(!modeEdit->isReadOnly() && modeEdit->text()=="spectral sequence" && modeEdit->cursorPosition()==cursor,
           "Tab preserves insert mode, query and cursor");
     wait([&]{return modes->get_view()->model()->rowCount()==3;});
-    check(modeHeading()=="Fuzzy matching", "switching back restores fuzzy contents, including reordered words");
+    check(modeHeading()=="PDF contents · Fuzzy matching", "switching back restores fuzzy contents, including reordered words");
     wait([&]{return !phrasePreview->is_loading();});
     check(phrasePreview->current_page()==1, "both modes still search PDF contents and preview a matching page");
     modeKey(Qt::Key_Tab);modeKey(Qt::Key_Tab); // Cancel a search before its queued replies arrive.
     settle(500);
-    check(modeHeading()=="Fuzzy matching" && modes->get_view()->model()->rowCount()==3,
+    check(modeHeading()=="PDF contents · Fuzzy matching" && modes->get_view()->model()->rowCount()==3,
           "rapid toggling ignores cancelled content batches");
     modeKey(Qt::Key_Tab);modeKey(Qt::Key_Escape);
     check(modeEdit->isReadOnly() && modes->isVisible(), "Escape from insert returns to normal without closing");
@@ -220,9 +220,9 @@ static void run(){try{
     pane->set_current_widget(fileModes);pane->show_current_widget();
     auto fileEdit=fileModes->findChild<QLineEdit*>();fileEdit->setText("sequence spectral");
     wait([&]{return fileModes->get_view()->model()->rowCount()==1;});
-    check(fileModes->findChild<QLabel*>()->text()=="Fuzzy matching", "file search also defaults to fuzzy");
+    check(fileModes->findChild<QLabel*>()->text()=="Filenames & titles · Fuzzy matching", "file search also defaults to fuzzy");
     QKeyEvent tab(QEvent::KeyPress,Qt::Key_Tab,Qt::NoModifier);QApplication::sendEvent(fileEdit,&tab);
-    check(fileModes->findChild<QLabel*>()->text()=="Exact matching" && fileModes->get_view()->model()->rowCount()==0,
+    check(fileModes->findChild<QLabel*>()->text()=="Filenames & titles · Exact matching" && fileModes->get_view()->model()->rowCount()==0,
           "exact filename matching requires the literal phrase order");
     fileEdit->setText("spectral sequence");
     check(fileModes->get_view()->model()->rowCount()==1,"exact filename search retains its scope");
@@ -397,7 +397,7 @@ static void run(){try{
     key(Qt::Key_Space," ");key(Qt::Key_F,"f");key(Qt::Key_F,"f");settle();
     check(!pane->current_widget_stack.empty() && pane->current_widget_stack.back()->objectName()=="documentPicker","Space ff opens the library picker");pane->handle_escape();
     key(Qt::Key_Space," ");key(Qt::Key_F,"f");key(Qt::Key_W,"w");settle();
-    check(!pane->current_widget_stack.empty() && pane->current_widget_stack.back()->findChild<QLabel*>()->text()=="Fuzzy matching","Space fw opens content search");pane->handle_escape();
+    check(!pane->current_widget_stack.empty() && pane->current_widget_stack.back()->findChild<QLabel*>()->text()=="PDF contents · Fuzzy matching","Space fw opens content search");pane->handle_escape();
     qInfo("PASS: grouped file results, all match highlights, prefetched previews, Control-L/D, contents/cache/cancellation, highlighted PDF preview, lasso move/scale, ink registers/cut/paste/undo/save and linked split navigation");result=0;QCoreApplication::exit(0);
 }catch(const std::exception& e){qCritical("FAIL: %s",e.what());QCoreApplication::exit(1);}}
 static void schedule(){QTimer::singleShot(1200,qApp,run);}Q_COREAPP_STARTUP_FUNCTION(schedule)
