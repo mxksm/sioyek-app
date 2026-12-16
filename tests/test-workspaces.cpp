@@ -185,8 +185,15 @@ static void run() {
             }
         } spy;
         qApp->installEventFilter(&spy);
-        key(Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier, "P");
-        key(Qt::Key_Return); settle();
+        const auto mods = Qt::ControlModifier | Qt::ShiftModifier;
+        QKeyEvent pressP(QEvent::KeyPress, Qt::Key_P, mods, "P");
+        QApplication::sendEvent(QApplication::focusWidget(), &pressP);
+        settle(400);
+        check(spy.paints == 0, "holding P past 250 ms keeps picker hidden");
+        key(Qt::Key_Return, mods);
+        QKeyEvent releaseP(QEvent::KeyRelease, Qt::Key_P, Qt::NoModifier);
+        QApplication::sendEvent(QApplication::focusWidget(), &releaseP);
+        settle();
         check(spy.paints == 0, "quick workspace switch paints no popup");
         check(!owner->split_pane_ && owner->window_tabs.paths().empty() && is_blank_canvas(owner->doc()->get_path()),
             "previous scratch-only session restored without a numbered canvas tab");
@@ -246,8 +253,7 @@ static void run() {
         owner->focus_split_pane(1); QApplication::setActiveWindow(owner); owner->split_pane_->setFocus();
         key(Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier, "P");
         auto picker=dynamic_cast<DocumentPicker*>(owner->split_pane_->current_widget_stack.back()); check(picker,"workspace picker exists");
-        settle(200);
-        check(spy.paints > 0,"workspace picker appears after quick-switch interval");
+        check(spy.paints > 0,"workspace picker appears immediately on P release");
         qApp->removeEventFilter(&spy);
         auto search=picker->findChild<QLineEdit*>(); auto list=picker->findChild<QListView*>();
         check(search->isReadOnly() && picker->parentWidget()==owner,"workspace picker uses Vim normal mode and full-window overlay");

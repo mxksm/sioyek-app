@@ -111,6 +111,7 @@ extern int NAVIGATION_UI_FADE_DURATION;
 #include "touchui/TouchSettings.h"
 
 #include "main_widget.h"
+#include <QScopedValueRollback>
 
 #ifdef SIOYEK_ANDROID
 #include <QtCore/private/qandroidextras_p.h>
@@ -2732,6 +2733,8 @@ void MainWidget::key_event(bool released, QKeyEvent* kevent, bool is_auto_repeat
                 last_performed_command->on_key_hold();
             }
             else {
+                QScopedValueRollback<bool> workspace_key(workspace_p_pressed_,
+                    kevent->key() == Qt::Key_P && commands->get_name() == "open_workspace");
                 handle_command_types(std::move(commands), num_repeats);
                 validate_render();
             }

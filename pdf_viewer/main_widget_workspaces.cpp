@@ -16,18 +16,26 @@ class WorkspacePicker final : public DocumentPicker {
 public:
     using DocumentPicker::DocumentPicker;
 
-    void defer_display() {
-        // Keep keyboard focus and normal picker routing while clipping all
-        // painting and mouse input during the quick-switch interval.
+    void wait_for_p_release() {
+        // Keep keyboard focus without painting or intercepting mouse clicks.
         setMask(QRegion(-1, -1, 1, 1));
-        QTimer::singleShot(250, Qt::PreciseTimer, this, [this] { clearMask(); });
     }
 
     bool eventFilter(QObject* object, QEvent* event) override {
-        if (object == line_edit && event->type() == QEvent::KeyPress && !mask().isEmpty()) {
-            const int key = static_cast<QKeyEvent*>(event)->key();
-            if (key != Qt::Key_Return && key != Qt::Key_Enter && key != Qt::Key_Escape)
-                clearMask();
+        if (object == line_edit && !mask().isEmpty()) {
+            if (event->type() == QEvent::FocusOut) clearMask();
+            if (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease) {
+                auto key = static_cast<QKeyEvent*>(event);
+                if (key->key() == Qt::Key_P) {
+                    if (event->type() == QEvent::KeyRelease && !key->isAutoRepeat()) clearMask();
+                    return true;
+                }
+                if (event->type() == QEvent::KeyPress && key->key() != Qt::Key_Escape) {
+                    if (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter)
+                        on_select(get_view()->currentIndex());
+                    return true;
+                }
+            }
         }
         return DocumentPicker::eventFilter(object, event);
     }
@@ -240,7 +248,7 @@ void MainWidget::handle_open_workspace() {
                 tab_owner()->workspace_name_.clear();
             return true;
         }, false);
-    if (!saved.empty() && saved.front().name.isEmpty()) picker->defer_display();
+    if (workspace_p_pressed_ && !saved.empty() && saved.front().name.isEmpty()) picker->wait_for_p_release();
     set_current_widget(picker);
     show_current_widget();
 }

@@ -253,6 +253,7 @@ public:
     bool save_workspace(QString name, QString& error);
     bool apply_workspace(const QJsonObject& snapshot, QString& error, bool persist_session = true);
     bool load_workspace(const QString& name, QString& error);
+    bool workspace_p_pressed_ = false;
     void handle_open_workspace();
     void open_blank_canvas();
     void save_canvas_drawings();
