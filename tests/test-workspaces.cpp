@@ -176,7 +176,18 @@ static void run() {
         const auto sizes=owner->pdf_splitter_->sizes();
         qInfo() << "SPLIT" << sizes << "expected fraction" << original["split_fraction"].toDouble();
         check(std::abs(double(sizes[0])/(sizes[0]+sizes[1])-original["split_fraction"].toDouble())<0.02, "split ratio restored");
-        check(owner->load_workspace("",error), "previous session is recoverable"); settle();
+        QApplication::setActiveWindow(owner); owner->active_pane()->setFocus();
+        struct PickerPaintSpy : QObject {
+            int paints = 0;
+            bool eventFilter(QObject* obj, QEvent* event) override {
+                if (event->type() == QEvent::Paint && dynamic_cast<DocumentPicker*>(obj)) ++paints;
+                return false;
+            }
+        } spy;
+        qApp->installEventFilter(&spy);
+        key(Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier, "P");
+        key(Qt::Key_Return); settle();
+        check(spy.paints == 0, "quick workspace switch paints no popup");
         check(!owner->split_pane_ && owner->window_tabs.paths().empty() && is_blank_canvas(owner->doc()->get_path()),
             "previous scratch-only session restored without a numbered canvas tab");
         check(owner->load_workspace("Topology / α",error), "repeat workspace switch"); settle();
@@ -235,6 +246,9 @@ static void run() {
         owner->focus_split_pane(1); QApplication::setActiveWindow(owner); owner->split_pane_->setFocus();
         key(Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier, "P");
         auto picker=dynamic_cast<DocumentPicker*>(owner->split_pane_->current_widget_stack.back()); check(picker,"workspace picker exists");
+        settle(200);
+        check(spy.paints > 0,"workspace picker appears after quick-switch interval");
+        qApp->removeEventFilter(&spy);
         auto search=picker->findChild<QLineEdit*>(); auto list=picker->findChild<QListView*>();
         check(search->isReadOnly() && picker->parentWidget()==owner,"workspace picker uses Vim normal mode and full-window overlay");
         search->setText("Topology / α"); settle();

@@ -12,6 +12,27 @@
 extern bool FUZZY_SEARCHING;
 
 namespace {
+class WorkspacePicker final : public DocumentPicker {
+public:
+    using DocumentPicker::DocumentPicker;
+
+    void defer_display() {
+        // Keep keyboard focus and normal picker routing while clipping all
+        // painting and mouse input during the quick-switch interval.
+        setMask(QRegion(-1, -1, 1, 1));
+        QTimer::singleShot(250, Qt::PreciseTimer, this, [this] { clearMask(); });
+    }
+
+    bool eventFilter(QObject* object, QEvent* event) override {
+        if (object == line_edit && event->type() == QEvent::KeyPress && !mask().isEmpty()) {
+            const int key = static_cast<QKeyEvent*>(event)->key();
+            if (key != Qt::Key_Return && key != Qt::Key_Enter && key != Qt::Key_Escape)
+                clearMask();
+        }
+        return DocumentPicker::eventFilter(object, event);
+    }
+};
+
 QString stored_path(const std::wstring& path) {
     if (is_blank_canvas(path)) return "@canvas";
     return persistence::store_path(path, QDir::homePath(), blank_canvas_path());
@@ -203,7 +224,7 @@ void MainWidget::handle_open_workspace() {
             .arg(entry.panes == 2 ? "split view" : "single pane");
         entries.push_back({label, description, {}, entry.name, false});
     }
-    set_current_widget(new DocumentPicker("Workspaces", FUZZY_SEARCHING, this, std::move(entries),
+    auto picker = new WorkspacePicker("Workspaces", FUZZY_SEARCHING, this, std::move(entries),
         [this](QString name) {
             if (pending_command_instance) {
                 pending_command_instance->set_generic_requirement(name);
@@ -218,7 +239,9 @@ void MainWidget::handle_open_workspace() {
             if (!name.isEmpty() && tab_owner()->workspace_name_ == name)
                 tab_owner()->workspace_name_.clear();
             return true;
-        }, false));
+        }, false);
+    if (!saved.empty() && saved.front().name.isEmpty()) picker->defer_display();
+    set_current_widget(picker);
     show_current_widget();
 }
 
