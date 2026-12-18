@@ -76,6 +76,10 @@ static void run() {
     auto single=saved;single.panes.resize(1);
     check(workspace_store().save("Reading list",single,error),"single fixture");
     check(workspace_store().save("Linear algebra",saved,error),"split fixture");
+    pane->handle_open_workspace();settle();
+    check(!pane->current_widget_stack.back()->findChild<QWidget*>("workspacePreview"),"workspace list defaults to no preview");
+    pane->handle_escape();settle();
+    check(pane->config_manager->deserialize_config("show_workspace_previews", L"1"),"enable optional previews");
     pane->handle_open_workspace();settle(900);
     auto picker=dynamic_cast<DocumentPicker*>(pane->current_widget_stack.back());
     auto panel=picker->findChild<QWidget*>("workspacePreview");
@@ -99,6 +103,32 @@ static void run() {
     if (qEnvironmentVariableIsSet("SIOYEK_DEMO")) pane->grab().save("/tmp/sioyek-diff-demo.png");
     settle(4200);check(view->reload_bars.empty(),"diff expires");
     qInfo("PASS: temporary reload marks");
+
+    pane->toggle_split();settle();
+    auto original=dir.filePath("before.pdf");
+    pane->open_document(original.toStdWString());
+    view->set_zoom_level(0.5,true);
+    view->set_offset_y(730);
+    pane->invalidate_render();settle(800);
+    check(pane->doc()->get_page_index(1).text.find(L"Agent")!=std::wstring::npos,"table starts on second page");
+    QFile shorter(dir.filePath("after.pdf"));
+    QSaveFile replace(original);
+    check(shorter.open(QIODevice::ReadOnly) && replace.open(QIODevice::WriteOnly),"open reflow fixture");
+    replace.write(shorter.readAll());
+    check(replace.commit(),"commit reflow");
+    pane->reload(false);settle(900);
+    const auto& page=pane->doc()->get_page_index(0);
+    check(page.text.find(L"Agent")!=std::wstring::npos,"table moved onto first page");
+    const auto join=page.text.find(L"Therefore");
+    check(join!=std::wstring::npos,"find deletion point");
+    for(const auto& mark:view->reload_bars)
+        qInfo("Reflow mark page %d, y %.1f to %.1f",mark.page+1,mark.rect.y0,mark.rect.y1);
+    check(view->reload_bars.size()==1,"a sentence deletion should have just one marker");
+    const auto& mark=view->reload_bars.front();
+    check(mark.page==0 && mark.rect.y1-mark.rect.y0<24 &&
+        std::abs(mark.rect.center().y-page.rects[join].center().y)<10,"only the deletion line is marked");
+    if(qEnvironmentVariableIsSet("SIOYEK_DEMO")) pane->grab().save("/tmp/sioyek-reflow.png");
+    qInfo("PASS: sentence deletion with a table moving across pages");
     result=0;
     } catch(const std::exception& e){qCritical("FAIL: %s",e.what());}
     QApplication::clipboard()->setMimeData(prior.release());

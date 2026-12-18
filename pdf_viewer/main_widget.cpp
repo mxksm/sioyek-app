@@ -6066,6 +6066,7 @@ void MainWidget::reload(bool flush) {
     pdf_renderer->delete_old_pages(flush, true);
     for (const auto& position : positions) {
         auto view = position.window->main_document_view;
+        view->reload_bars.clear();
         view->fill_cached_virtual_rects(true);
         int page = std::clamp(position.page, 0, document->num_pages() - 1);
         if (page != position.page) {

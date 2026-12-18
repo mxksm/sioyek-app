@@ -61,4 +61,28 @@ Check that each summand is a scalar multiple of an orthogonal projection.
 """)
         for _ in range(2):
             subprocess.run([latex, "-interaction=batchmode", "-halt-on-error", "-synctex=1", source.name], cwd=root, check=True)
+    # Removing the sentence frees enough room to pull the entire table onto
+    # page one. The table and the text after it haven't been edited.
+    for stem, sentence in [
+        ("before", "This sentence is long enough to take up several lines in the paragraph and push the table onto the next page. "),
+        ("after", ""),
+    ]:
+        source = root / (stem + ".tex")
+        source.write_text(r"""\documentclass[12pt]{article}
+\usepackage[textheight=380pt,textwidth=300pt]{geometry}
+\begin{document}
+\section*{Exercise 1}
+Let all the agents agree on the values. """ + sentence + r"""Therefore, we can find an allocation by checking each partition and updating the current minimum.
+\par\vspace{245pt}
+\noindent\begin{tabular}{c|ccc}
+Agent & First & Second & Third\\ \hline
+A & 9 & 11 & 1\\
+B & 7 & 9 & 11\\
+C & 11 & 1 & 7
+\end{tabular}
+\par Consider the remaining bundles. All entries in the table have the same interpretation as before.
+\par The rest of this solution continues on the next page. None of the subsequent calculations have changed.
+\end{document}
+""")
+        subprocess.run([latex, "-interaction=batchmode", "-halt-on-error", source.name], cwd=root, check=True)
     run_native("test-research.cpp", arguments=[str(root/"notes.pdf")])
