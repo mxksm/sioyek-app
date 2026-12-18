@@ -9,6 +9,7 @@ struct WorkspaceSummary {
     QString name; // Empty denotes the automatic recovery entry.
     int tabs = 0;
     int panes = 0;
+    QJsonObject snapshot;
 };
 // Owns the on-disk catalog; callers never implement their own JSON mutations.
 class WorkspaceStore {

@@ -3706,6 +3706,18 @@ DocumentPicker::DocumentPicker(QString heading, bool fuzzy, MainWidget* pane,
     set_entries(std::move(entries));
 }
 DocumentPicker::~DocumentPicker() { indexing_lifetime_.reset(); }
+void DocumentPicker::set_side_preview(QWidget* panel, std::function<void(std::optional<QString>)> select) {
+    side_preview_ = std::move(select);
+    auto layout = static_cast<QVBoxLayout*>(this->layout());
+    layout->removeWidget(abstract_item_view);
+    auto results = new QHBoxLayout;
+    results->setSpacing(12);
+    results->addWidget(abstract_item_view, 2);
+    results->addWidget(panel, 3);
+    layout->insertLayout(2, results, 1);
+    update_detail();
+}
+
 void DocumentPicker::set_live_preview(const QString& selected, std::function<void(QString)> preview,
     std::function<void()> cancel) {
     preview_value_ = selected;
@@ -3824,6 +3836,10 @@ void DocumentPicker::update_detail() {
             preview_->prefetch(std::move(nearby));
         } else preview_->select({},0,{});
     }
+    if (side_preview_) {
+        if (index.isValid()) side_preview_(entries_[index.data(PickerEntryRole).toInt()].value);
+        else side_preview_(std::nullopt);
+    }
     if (on_preview_ && !preview_finished_ && isVisible() && index.isValid()) {
         const QString value = entries_[index.data(PickerEntryRole).toInt()].value;
         if (preview_value_ != value) {
@@ -3844,7 +3860,7 @@ void DocumentPicker::update_geometry() {
     const int available_height = std::max(1, parentWidget()->height() - top - 24);
     // Theme/workspace lists use the same broad proportions as the command
     // picker, rather than growing into a narrow, full-height column.
-    const int rows = std::max(1, model_->rowCount());
+    const int rows = std::max(side_preview_ ? 9 : 1, model_->rowCount());
     const int desired_height = 24 + 24 + heading_->sizeHint().height() + 34 +
         detail_->sizeHint().height() + (document_entries_ ? 720 : rows * 54);
     const int height_limit = document_entries_ ? available_height :

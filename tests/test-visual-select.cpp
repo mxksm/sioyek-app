@@ -2,6 +2,7 @@
 #include "../pdf_viewer/main.cpp"
 #undef main
 #include "../pdf_viewer/pdf_text_cursor.h"
+#include "../pdf_viewer/path_presentation.h"
 #include <QTemporaryDir>
 #include <QEventLoop>
 #include <QClipboard>
@@ -47,8 +48,8 @@ static void run() {
                 pane->dv()->set_offset_y(target.to_absolute(pane->doc()).center().y);
                 pane->setFocus(); settle();
                 type(pane,"yy");
-                check(QApplication::clipboard()->text() == QFileInfo(QString::fromStdWString(pdf)).fileName(),
-                    "yy without a caret copies the current PDF filename");
+                check(QApplication::clipboard()->text() == PathPresentation().for_shell(QString::fromStdWString(pdf)),
+                    "yy without a caret copies the current PDF path");
                 type(pane,"i");
                 check(pane->pdf_text_cursor_ && !pane->pdf_text_cursor_->selecting() &&
                     pane->get_selected_text().empty(), "i places a normal caret without selecting");

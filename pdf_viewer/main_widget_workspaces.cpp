@@ -6,10 +6,13 @@
 #include "document_view.h"
 #include "pdf_view_opengl_widget.h"
 #include "ui.h"
+#include "pdf_picker.h"
+#include <QBoxLayout>
 #include "utils.h"
 #include <QScopedValueRollback>
 
 extern bool FUZZY_SEARCHING;
+extern bool SHOW_WORKSPACE_PREVIEWS;
 
 namespace {
 // Do not construct the picker until release: even a masked search field
@@ -56,6 +59,47 @@ QString stored_path(const std::wstring& path) {
 std::wstring restored_path(const QString& path) {
     return persistence::restore_path(path, QDir::homePath(), blank_canvas_path());
 }
+
+class WorkspacePreview final : public QWidget {
+    QBoxLayout* layout_;
+    PdfPickerPreview* panes_[2];
+    QMap<QString, QJsonObject> snapshots_;
+    std::optional<QString> selected_;
+public:
+    WorkspacePreview(DocumentPicker* picker, PdfViewOpenGLWidget* reader,
+                     const std::vector<persistence::WorkspaceSummary>& entries) : QWidget(picker) {
+        setObjectName("workspacePreview");
+        layout_ = new QBoxLayout(QBoxLayout::LeftToRight, this);
+        layout_->setContentsMargins(0,0,0,0);
+        layout_->setSpacing(5);
+        for (auto& pane : panes_) {
+            pane = new PdfPickerPreview(this, reader);
+            pane->setMinimumWidth(0);
+            layout_->addWidget(pane);
+            pane->hide();
+        }
+        for (const auto& entry : entries) snapshots_.insert(entry.name, entry.snapshot);
+    }
+
+    void select(const std::optional<QString>& name) {
+        if (name == selected_) return;
+        selected_ = name;
+        for (auto pane : panes_) pane->hide();
+        if (!name) return;
+        QString error;
+        auto saved = persistence::WorkspaceSnapshot::from_json(snapshots_.value(*name), error);
+        if (!saved) return;
+        layout_->setDirection(saved->orientation == Qt::Horizontal ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+        const int percent = std::clamp(qRound(saved->split_fraction * 100), 1, 99);
+        for (int i = 0; i < int(saved->panes.size()) && i < 2; ++i) {
+            const auto& pane = saved->panes[i];
+            layout_->setStretch(i, i == 0 ? percent : 100 - percent);
+            panes_[i]->select_position(QString::fromStdWString(restored_path(pane.path)),
+                pane.view.offset_y, saved->focus == i);
+            panes_[i]->show();
+        }
+    }
+};
 }
 
 // Capture only reads model state. Flushing drawings and ending a tab cycle are
@@ -245,7 +289,7 @@ void MainWidget::handle_open_workspace() {
             .arg(entry.panes == 2 ? "split view" : "single pane");
         entries.push_back({label, description, {}, entry.name, false});
     }
-    set_current_widget(new DocumentPicker("Workspaces", FUZZY_SEARCHING, this, std::move(entries),
+    auto picker = new DocumentPicker("Workspaces", FUZZY_SEARCHING, this, std::move(entries),
         [this](QString name) {
             if (pending_command_instance) {
                 pending_command_instance->set_generic_requirement(name);
@@ -260,7 +304,12 @@ void MainWidget::handle_open_workspace() {
             if (!name.isEmpty() && tab_owner()->workspace_name_ == name)
                 tab_owner()->workspace_name_.clear();
             return true;
-        }, false));
+        }, false);
+    if (SHOW_WORKSPACE_PREVIEWS && !saved.empty()) {
+        auto panel = new WorkspacePreview(picker, opengl_widget, saved);
+        picker->set_side_preview(panel, [panel](auto name) { panel->select(name); });
+    }
+    set_current_widget(picker);
     show_current_widget();
 }
 

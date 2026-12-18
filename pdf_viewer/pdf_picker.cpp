@@ -18,6 +18,7 @@
 #include <cmath>
 
 extern float DARK_MODE_CONTRAST;
+extern float DEFAULT_SYNCTEX_HIGHLIGHT_COLOR[3];
 
 namespace {
 QString raster_key(const QString& path, int page) {
@@ -36,15 +37,15 @@ QCache<QString,QImage> rasters(16 * 1024); // shared, 16 MiB; query changes reus
 PdfPickerWorker::PdfPickerWorker(QObject* parent) : QObject(parent), thread_([this]{ run(); }) {}
 PdfPickerWorker::~PdfPickerWorker() { stopping_ = true; cancel(); ready_.notify_all(); thread_.join(); }
 void PdfPickerWorker::cancel() { ++generation_; std::lock_guard<std::mutex> lock(mutex_); pending_.reset(); cookie_.abort=1; }
-void PdfPickerWorker::preview(QString path, int page, QString query, bool exact) {
+void PdfPickerWorker::preview(QString path, int page, QString query, bool exact, std::optional<float> offset) {
     std::lock_guard<std::mutex> lock(mutex_);
     cookie_.abort=1;
-    pending_ = Job{path, normalized_pdf_phrase(query), {}, page, false, ++generation_, exact}; ready_.notify_one();
+    pending_ = Job{path, normalized_pdf_phrase(query), {}, page, false, ++generation_, exact, offset}; ready_.notify_one();
 }
 void PdfPickerWorker::search(QStringList paths, QString query, bool exact) {
     std::lock_guard<std::mutex> lock(mutex_);
     cookie_.abort=1;
-    pending_ = Job{{}, normalized_pdf_phrase(query), paths, 0, true, ++generation_, exact}; ready_.notify_one();
+    pending_ = Job{{}, normalized_pdf_phrase(query), paths, 0, true, ++generation_, exact, {}}; ready_.notify_one();
 }
 void PdfPickerWorker::run() {
     fz_context* ctx = fz_new_context(nullptr, shared_mupdf_locks(), 16 * 1024 * 1024);
@@ -68,7 +69,24 @@ void PdfPickerWorker::run() {
                 result.pages = fz_count_pages(ctx, doc);
                 if (result.pages < 1) fz_throw(ctx,FZ_ERROR_ARGUMENT,"No pages");
                 result.page = std::clamp(job.page, 0, result.pages-1);
-                page = fz_load_page(ctx,doc,result.page);
+                // Saved offsets are absolute points across concatenated pages.
+                // Resolve them off the UI thread, including mixed paper sizes.
+                if (job.offset) {
+                    float remaining = std::max(0.f, *job.offset);
+                    for (int i = 0; i < result.pages; ++i) {
+                        if (cancelled()) fz_throw(ctx, FZ_ERROR_ABORT, "Cancelled");
+                        page = fz_load_page(ctx, doc, i);
+                        const auto bounds = fz_bound_page(ctx, page);
+                        const float height = std::max(1.f, bounds.y1 - bounds.y0);
+                        if (remaining < height || i == result.pages - 1) {
+                            result.page = i;
+                            result.position = std::min(1.f, remaining / height);
+                            break;
+                        }
+                        remaining -= height;
+                        fz_drop_page(ctx, page); page = nullptr;
+                    }
+                } else page = fz_load_page(ctx,doc,result.page);
                 const auto box = fz_bound_page(ctx,page);
                 const float scale = std::min(1200.0f/std::max(1.0f,box.x1-box.x0),1600.0f/std::max(1.0f,box.y1-box.y0));
                 const auto matrix=fz_scale(scale,scale);
@@ -212,6 +230,23 @@ void PdfPickerPreview::remember(const QString& key,const PdfPreviewResult& resul
 bool PdfPickerPreview::is_cached(const QString& path,int page,const QString& query,bool exact) const {
     return cache_.contains(preview_key(path,page,query,exact));
 }
+void PdfPickerPreview::select_position(QString path, float offset, bool active) {
+    workspace_ = true;
+    active_ = active;
+    worker_.cancel();
+    result_ = {};
+    path_ = path;
+    requested_key_ = raster_key(path, 0) + ":offset:" + QString::number(offset, 'g', 9);
+    if (auto cached = cache_.object(requested_key_)) {
+        result_ = *cached;
+        loading_ = false;
+    } else {
+        loading_ = QFileInfo(path).isFile();
+        message_ = loading_ ? "Loading…" : "PDF unavailable";
+        if (loading_) worker_.preview(path, 0, {}, true, offset);
+    }
+    update();
+}
 void PdfPickerPreview::select(QString path,int page,QString query,QList<int> matching_pages,bool exact) {
     query=normalized_pdf_phrase(query);
     const QString key=preview_key(path,page,query,exact);
@@ -241,7 +276,7 @@ void PdfPickerPreview::prefetch(QList<PdfPreviewTarget> neighbors) {
     if(!loading_) schedule_prefetch();
 }
 void PdfPickerPreview::schedule_prefetch() {
-    if(path_.isEmpty() || loading_) return;
+    if(workspace_ || path_.isEmpty() || loading_) return;
     prefetch_queue_.clear();
     // Nearest files first, in alternating directions, then adjacent preview pages.
     for(const auto& target:neighbors_) prefetch_queue_.push_back(target);
@@ -322,10 +357,31 @@ void PdfPickerPreview::paintEvent(QPaintEvent*) {
     QPainter p(this);p.fillRect(rect(),background);
     p.setPen(palette().color(QPalette::WindowText));
     if(result_.image.isNull()) {p.drawText(rect().adjusted(12,12,-12,-12),Qt::AlignCenter|Qt::TextWordWrap,message_);return;}
-    const QRect area=rect().adjusted(8,8,-8,-30);
+    const QRect area=rect().adjusted(8, workspace_ ? 30 : 8,-8,-30);
+    if (area.isEmpty()) return;
     const QSize size=result_.image.size().scaled(area.size(),Qt::KeepAspectRatio);
     const QRect target(QPoint(area.center().x()-size.width()/2,area.center().y()-size.height()/2),size);
     p.setRenderHint(QPainter::SmoothPixmapTransform);p.drawImage(target,display_image());
+    if (workspace_) {
+        auto color = DEFAULT_SYNCTEX_HIGHLIGHT_COLOR;
+        QColor accent = QColor::fromRgbF(color[0], color[1], color[2]);
+        const QColor text = background.lightness() < 128 ? QColor("#ededed") : QColor("#262626");
+        if (std::abs(accent.lightness() - background.lightness()) < 65) accent = text;
+        p.setPen(text);
+        auto caption = font();
+        caption.setBold(active_);
+        p.setFont(caption);
+        const auto name = QFileInfo(path_).fileName();
+        p.drawText(QRect(5, 3, width()-10, 24), Qt::AlignCenter,
+                   p.fontMetrics().elidedText(name, Qt::ElideMiddle, width()-14));
+        p.setFont(font());
+        p.drawText(QRect(0,height()-27,width(),24),Qt::AlignCenter,
+                   QString("%1 / %2").arg(result_.page+1).arg(result_.pages));
+        if (active_) p.fillRect(0,0,width(),3,accent);
+        const int y = target.top() + qRound(result_.position * target.height());
+        p.fillRect(target.left()-6,y-2,12,4,accent);
+        return;
+    }
     const double scale=double(size.width())/result_.image.width();
     p.setPen(Qt::NoPen);p.setBrush(QColor(240,180,40,100));
     for(const auto& hit:result_.hits) p.drawRect(QRectF(target.x()+hit.x()*scale,target.y()+hit.y()*scale,hit.width()*scale,hit.height()*scale));

@@ -681,6 +681,8 @@ public:
     QTimer* reading_anchor_capture_timer_ = nullptr;
     unsigned int reading_anchor_generation_ = 0;
     bool restoring_reading_anchor_ = false;
+    std::unique_ptr<class ReloadDiff> reload_diff_;
+    bool copy_selected_latex();
     void capture_reading_anchor();
     void restore_reading_anchor(std::vector<ReadingAnchor> anchors);
 

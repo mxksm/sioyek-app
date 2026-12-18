@@ -36,7 +36,7 @@ bool WorkspaceStore::list(std::vector<WorkspaceSummary>& entries, QString& error
     if (!read(catalog, error)) return false;
     entries.clear();
     auto append = [&](const QString& name, const QJsonObject& snapshot) {
-        entries.push_back({name, int(snapshot["tabs"].toArray().size()), int(snapshot["panes"].toArray().size())});
+        entries.push_back({name, int(snapshot["tabs"].toArray().size()), int(snapshot["panes"].toArray().size()), snapshot});
     };
     if (catalog["previous"].isObject()) append({}, catalog["previous"].toObject());
     auto named = catalog["workspaces"].toObject();

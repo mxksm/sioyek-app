@@ -4946,6 +4946,70 @@ public:
 
 };
 
+// Sections can share a page. Navigate by document coordinates, including
+// nested outline destinations, rather than deduplicating by page number.
+template<bool Sections, bool Forward>
+class AdjacentLocationCommand : public Command {
+public:
+    static inline const std::string cname = Sections
+        ? (Forward ? "next_section" : "prev_section")
+        : (Forward ? "next_annotation" : "prev_annotation");
+    static inline const std::string hname = Sections
+        ? (Forward ? "Go to next section" : "Go to previous section")
+        : (Forward ? "Go to next annotation" : "Go to previous annotation");
+    AdjacentLocationCommand(MainWidget* w) : Command(cname, w) {}
+    void perform() override {
+        auto document = widget->doc();
+        if (!document) return;
+        auto view = widget->dv();
+        std::vector<std::pair<float,std::wstring>> targets;
+        if constexpr (Sections) {
+            auto visit = [&](auto& self, const auto& nodes) -> void {
+                for (auto node : nodes) {
+                    if (node->page >= 0 && node->page < document->num_pages()) {
+                        float y = std::isfinite(node->y) ? std::max(0.f, node->y) : 0.f;
+                        targets.emplace_back(document->get_accum_page_height(node->page) + y, node->title);
+                    }
+                    self(self, node->children);
+                }
+            };
+            visit(visit, document->get_toc());
+        } else {
+            for (const auto& note : document->get_bookmarks())
+                targets.emplace_back(note.get_y_offset(), L"Bookmark");
+            for (const auto& mark : document->get_highlights())
+                targets.emplace_back(std::min(mark.selection_begin.y, mark.selection_end.y), L"Highlight");
+        }
+        std::sort(targets.begin(), targets.end());
+        if (!Forward) std::reverse(targets.begin(), targets.end());
+        float from = view->get_offset_y();
+        int remaining = std::max(1, num_repeats);
+        const std::pair<float,std::wstring>* destination = nullptr;
+        for (const auto& target : targets) {
+            if ((Forward ? target.first - from : from - target.first) <= 1.f) continue;
+            destination = &target;
+            from = target.first;
+            if (--remaining == 0) break;
+        }
+        if (!destination) {
+            widget->set_status_message(targets.empty() ? (Sections ? L"No table of contents" : L"No annotations")
+                : (Forward ? L"No later location" : L"No earlier location"), 1200);
+            return;
+        }
+        view->set_offset_y(destination->first);
+        widget->set_status_message(destination->second, 1200);
+        widget->invalidate_render();
+    }
+};
+
+class CopyLatexCommand : public Command {
+public:
+    static inline const std::string cname = "copy_latex_source";
+    static inline const std::string hname = "Copy LaTeX source of selection";
+    CopyLatexCommand(MainWidget* w) : Command(cname,w) {}
+    void perform() override { widget->copy_selected_latex(); }
+};
+
 class NextChapterCommand : public Command {
 public:
     static inline const std::string cname = "next_chapter";
@@ -7917,6 +7981,11 @@ CommandManager::CommandManager(ConfigManager* config_manager) {
     register_command<OpenSelectedUrlCommand>();
     register_command<ScreenDownCommand>();
     register_command<ScreenUpCommand>();
+    register_command<AdjacentLocationCommand<true, true>>();
+    register_command<AdjacentLocationCommand<true, false>>();
+    register_command<AdjacentLocationCommand<false, true>>();
+    register_command<AdjacentLocationCommand<false, false>>();
+    register_command<CopyLatexCommand>();
     register_command<NextChapterCommand>();
     register_command<PrevChapterCommand>();
     register_command<ShowContextMenuCommand>();

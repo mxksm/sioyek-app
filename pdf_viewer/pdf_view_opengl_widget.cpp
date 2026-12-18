@@ -1642,6 +1642,20 @@ void PdfViewOpenGLWidget::my_render(QPainter* painter) {
 
     glUseProgram(shared_gl_objects.highlight_program);
 
+    if (!document_view->reload_bars.empty() && !scratchpad) {
+        const auto color = cc3(DEFAULT_SYNCTEX_HIGHLIGHT_COLOR);
+        glUniform3fv(shared_gl_objects.highlight_color_uniform_location, 1, color.data());
+        glUniform1f(shared_gl_objects.highlight_opacity_uniform_location, 0.9f);
+        const float pixel = 2.f / std::max(1, document_view->get_view_width());
+        for (auto bar : document_view->reload_bars) {
+            if (std::find(visible_pages.begin(), visible_pages.end(), bar.page) == visible_pages.end()) continue;
+            auto rect = bar.to_window_normalized(document_view);
+            rect.x0 = std::max(rect.x0, -1.f + 4*pixel);
+            rect.x1 = rect.x0 + 3*pixel;
+            render_highlight_window(shared_gl_objects.highlight_program, rect, HRF_FILL);
+        }
+    }
+
     if (should_show_synxtex_highlights()) {
 
         std::array<float, 3> synctex_highlight_color = cc3(DEFAULT_SYNCTEX_HIGHLIGHT_COLOR);

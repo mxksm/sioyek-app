@@ -212,3 +212,78 @@ std::vector<LatexLabel> visible_latex_labels(DocumentView* view) {
     });
     return labels;
 }
+
+QString selected_latex_source(const QString& pdf, const std::vector<DocumentRect>& lines,
+                              const QString& selected, QString& error) {
+    error = "No SyncTeX data. Compile with -synctex=1.";
+#ifndef SIOYEK_ANDROID
+    const auto path = pdf.toUtf8();
+    std::unique_ptr<std::remove_pointer_t<synctex_scanner_p>, decltype(&synctex_scanner_free)>
+        scanner(synctex_scanner_new_with_output_file(path.constData(), nullptr, 1), synctex_scanner_free);
+    if (!scanner) return {};
+    QString source;
+    int first = INT_MAX, last = -1;
+    error = "No matching LaTeX source for this selection";
+    for (const auto& line : lines) {
+        auto point = line.rect.center();
+        if (synctex_edit_query(scanner.get(), line.page + 1, point.x, point.y) <= 0) return {};
+        bool found = false;
+        while (auto node = synctex_scanner_next_result(scanner.get())) {
+            const auto name = synctex_scanner_get_name(scanner.get(), synctex_node_tag(node));
+            const int index = synctex_node_line(node) - 1;
+            if (!name || index < 0) continue;
+            const auto filename = resolve_synctex_source(pdf, QString::fromUtf8(name));
+            if (!filename.endsWith(".tex", Qt::CaseInsensitive)) continue;
+            if (!source.isEmpty() && filename != source) {
+                error = "Selection spans multiple LaTeX files";
+                return {};
+            }
+            source = filename;
+            first = std::min(first, index);
+            last = std::max(last, index);
+            found = true;
+            break;
+        }
+        if (!found) return {};
+    }
+    QFile file(source);
+    if (source.isEmpty() || !file.open(QIODevice::ReadOnly | QIODevice::Text)) return {};
+    const auto rows = QString::fromUtf8(file.readAll()).split('\n');
+    if (last >= rows.size()) return {};
+
+    // TeX often maps a whole display to the closing delimiter. Include
+    // the balanced display, even if SyncTeX only returned that last line.
+    static const QRegularExpression delimiter(
+        R"(\\(begin|end)\{((?:equation|alignat|align|flalign|gather|multline|displaymath|eqnarray)\*?)\}|\\(\[|\])|(?<!\\)\$\$)");
+    QString opening;
+    int begin = -1;
+    static const QRegularExpression comment_start(R"((?<!\\)%)");
+    for (int i = 0; i < rows.size(); ++i) {
+        auto row = rows[i];
+        const auto comment = row.indexOf(comment_start);
+        if (comment >= 0) row.truncate(comment);
+        auto matches = delimiter.globalMatch(row);
+        while (matches.hasNext()) {
+            auto m = matches.next();
+            const auto kind = !m.captured(2).isEmpty() ? m.captured(2) :
+                m.captured(3).isEmpty() ? QString("$$") : QString("bracket");
+            if (m.captured(1) == "begin" || m.captured(3) == "[" || (kind == "$$" && begin < 0)) {
+                opening = kind;
+                begin = i;
+            } else if (begin >= 0 && opening == kind) {
+                if (begin <= first && last <= i) return rows.mid(begin, i - begin + 1).join('\n').trimmed();
+                begin = -1;
+            }
+        }
+        if (i >= last && begin < 0) break;
+    }
+    // SyncTeX usually has line precision. Narrow verbatim prose when safe.
+    const auto mapped = rows.mid(first, last - first + 1).join('\n').trimmed();
+    const auto literal = selected.trimmed();
+    if (!literal.isEmpty() && mapped.contains(literal) && !mapped.contains('$') && !mapped.contains('\\'))
+        return literal;
+    return mapped;
+#else
+    return {};
+#endif
+}

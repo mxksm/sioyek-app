@@ -781,6 +781,7 @@ void DocumentView::open_document(const std::wstring& doc_path,
     bool load_prev_state,
     std::optional<OpenedBookState> prev_state,
     bool force_load_dimensions) {
+    reload_bars.clear();
     last_opened_file_path = doc_path;
 
     was_set_to_null = false;

@@ -814,6 +814,7 @@ class DocumentPicker : public BaseSelectorWidget, public ConfigFileChangeListene
     class Results;
     Results* model_;
     PdfPickerPreview* preview_ = nullptr;
+    std::function<void(std::optional<QString>)> side_preview_;
     QLabel* heading_;
     QLabel* search_mode_hint_;
     QLabel* mode_label_;
@@ -864,6 +865,7 @@ public:
         QString non_document_kind = "workspaces");
     ~DocumentPicker();
     void set_search_placeholder(const QString& text) { line_edit->setPlaceholderText(text); }
+    void set_side_preview(QWidget* panel, std::function<void(std::optional<QString>)> select);
     void set_live_preview(const QString& selected, std::function<void(QString)> preview,
         std::function<void()> cancel);
     void hideEvent(QHideEvent* event) override;

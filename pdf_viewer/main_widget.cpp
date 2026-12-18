@@ -112,6 +112,8 @@ extern int NAVIGATION_UI_FADE_DURATION;
 
 #include "main_widget.h"
 #include <QScopedValueRollback>
+#include <QClipboard>
+#include "reload_diff.h"
 
 #ifdef SIOYEK_ANDROID
 #include <QtCore/private/qandroidextras_p.h>
@@ -317,6 +319,7 @@ extern bool TOUCH_MODE;
 const int MAX_SCROLLBAR = 10000;
 
 extern bool FOLLOW_TEXT_ON_RELOAD;
+extern bool SHOW_RELOAD_CHANGES;
 extern int RELOAD_INTERVAL_MILISECONDS;
 
 const unsigned int INTERVAL_TIME = 200;
@@ -2119,11 +2122,17 @@ void MainWidget::validate_render() {
 
     // Capture only after movement settles, not on every scrolling frame. The
     // text must be saved before a compiler overwrites the original PDF bytes.
-    if (FOLLOW_TEXT_ON_RELOAD) {
+    if (FOLLOW_TEXT_ON_RELOAD || SHOW_RELOAD_CHANGES) {
         if (!reading_anchor_capture_timer_) {
             reading_anchor_capture_timer_ = new QTimer(this);
             reading_anchor_capture_timer_->setSingleShot(true);
-            connect(reading_anchor_capture_timer_, &QTimer::timeout, this, &MainWidget::capture_reading_anchor);
+            connect(reading_anchor_capture_timer_, &QTimer::timeout, this, [this] {
+                if (SHOW_RELOAD_CHANGES) {
+                    if (!reload_diff_) reload_diff_ = std::make_unique<ReloadDiff>();
+                    reload_diff_->capture(this, reading_anchor_generation_);
+                }
+                capture_reading_anchor();
+            });
         }
         reading_anchor_capture_timer_->start(100);
     }
@@ -6347,11 +6356,41 @@ void MainWidget::update_pdf_text_selection(bool follow) {
     invalidate_render();
 }
 
+bool MainWidget::copy_selected_latex() {
+    if (!doc()) return false;
+    const auto& selection = dv()->selected_character_rects;
+    if (selection.empty()) {
+        set_status_message(L"Select PDF text first");
+        return false;
+    }
+    std::vector<AbsoluteRect> regions;
+    merge_selected_character_rects(selection, regions, false);
+    std::vector<DocumentRect> lines;
+    for (auto& region : regions) lines.push_back(region.to_document(doc()));
+    QString error;
+    const auto latex = selected_latex_source(QString::fromStdWString(doc()->get_path()), lines,
+        QString::fromStdWString(get_selected_text()), error);
+    if (latex.isEmpty()) {
+        set_status_message(error.toStdWString());
+        return false;
+    }
+    QApplication::clipboard()->setText(latex);
+    set_status_message(L"Copied LaTeX source", 1300);
+    return true;
+}
+
 bool MainWidget::handle_pdf_text_selection_key(QKeyEvent* event) {
     const int key = event->key();
     if (key == Qt::Key_Shift || key == Qt::Key_Control || key == Qt::Key_Meta || key == Qt::Key_Alt) return true;
     const bool modifier = event->modifiers() & (Qt::ControlModifier | Qt::MetaModifier | Qt::AltModifier);
     const bool copy = key == Qt::Key_C && (event->modifiers() & (Qt::ControlModifier | Qt::MetaModifier));
+    if (!modifier && key == Qt::Key_Y && (event->modifiers() & Qt::ShiftModifier) && pdf_text_cursor_->selecting()) {
+        if (copy_selected_latex()) {
+            pdf_text_cursor_->toggle_selection();
+            update_pdf_text_selection(false);
+        }
+        return true;
+    }
     if (copy || (!modifier && key == Qt::Key_Y && pdf_text_cursor_->selecting())) {
         copy_to_clipboard(pdf_text_cursor_->selecting() ? get_selected_text() : pdf_text_cursor_->current_lines());
         if (pdf_text_cursor_->selecting()) pdf_text_cursor_->toggle_selection();
