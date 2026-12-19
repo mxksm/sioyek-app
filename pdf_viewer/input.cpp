@@ -5844,19 +5844,35 @@ exec nvim -c 'set filetype=tex' -c 'VimtexCompile!' -- "$1")";
         // Keep LaunchServices for cold starts so yabai sees the new window.
         const auto bundle = QDir::cleanPath(QFileInfo(wezterm).canonicalPath() + "/../..");
         if (bundle.endsWith(".app") && QFileInfo(bundle + "/Contents/MacOS/wezterm-gui").isExecutable()) {
+            QString helper;
+            for (const auto& config : widget->config_manager->get_all_user_config_files()) {
+                const auto candidate = QFileInfo(QString::fromStdWString(config.get_path())).absoluteDir()
+                    .filePath("commands/focus_latex.lua");
+                if (QFileInfo::exists(candidate)) { helper = candidate; break; }
+            }
             const QString openTab = R"sh(
 unset DYLD_INSERT_LIBRARIES WEZTERM_PANE WEZTERM_UNIX_SOCKET
 cli=$1
 bundle=$2
-shift 2
-"$cli" cli --no-auto-start spawn "$@" >/dev/null && exit 0
+helper=$3
+source_file=$4
+shift 4
+export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
+if [ -f "$helper" ] && pane=$(nvim -u NONE -i NONE -l "$helper" "$source_file"); then
+    "$cli" cli --no-auto-start activate-pane --pane-id "$pane" >/dev/null
+    exec /usr/bin/open -a "$bundle"
+fi
+if pane=$("$cli" cli --no-auto-start spawn "$@"); then
+    [ -n "$pane" ] && exec /usr/bin/open -a "$bundle"
+    exit 0
+fi
 # The GUI may still be running with no open windows.
 if /usr/bin/pgrep -ix -u "$(id -u)" wezterm-gui >/dev/null; then
     exec "$cli" start --new-tab "$@"
 fi
 exec /usr/bin/open -a "$bundle" --args start --new-tab "$@"
 )sh";
-            args = QStringList{"-c", openTab, "sioyek", wezterm, bundle} + args.mid(2);
+            args = QStringList{"-c", openTab, "sioyek", wezterm, bundle, helper, source} + args.mid(2);
             wezterm = "/bin/sh";
         }
 #endif
