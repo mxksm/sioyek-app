@@ -17,7 +17,7 @@
 #include <thread>
 #include <optional>
 
-struct PdfContentHit { QString path; int page; QString snippet; QList<int> matching_pages; };
+struct PdfContentHit { QString path; int page; QString snippet; QList<int> matching_pages; int score = 0; };
 struct PdfPreviewResult { QImage image; QList<QRectF> hits; int page = 0, pages = 0; QString error; double position = 0; };
 
 // Each worker owns its MuPDF context. Only images and strings cross to the UI.

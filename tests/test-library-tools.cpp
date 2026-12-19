@@ -3,6 +3,7 @@
 #undef main
 #include "../pdf_viewer/blank_canvas.h"
 #include "../pdf_viewer/pdf_picker.h"
+#include "../pdf_viewer/pdf_search_matching.h"
 #include <QTemporaryDir>
 #include <QPainter>
 #include <QEventLoop>
@@ -56,6 +57,27 @@ static void run(){try{
     check(hits.size()==1 && hits[0].matching_pages==QList<int>({0,1}),"one content result retains every matching page of a PDF");
     rendered=false;worker.preview(grouped,1,"Matching phrase");wait([&]{return rendered;});
     check(preview.hits.size()==2,"preview highlights all occurrences on its page");
+    {
+        QTemporaryDir examples;
+        const QString query="vietoris rips";
+        const PdfFuzzyQuery fuzzy(query);
+        check(fuzzy.match("The scores rise. H. K. Voris").terms.isEmpty(),"reject unrelated fuzzy words");
+        check(fuzzy.match("Vietoris rise").terms.isEmpty(),"four-letter word needs more than loose overlap");
+        check(fuzzy.match("Vietoris–Rips").score > fuzzy.match("Rips and Vietoris").score,
+              "dash-separated phrase beats scattered terms");
+        check(fuzzy.match("Vietrois Rips").score==1,"one transposition remains searchable");
+        const auto bad=examples.filePath("a.pdf"), good=examples.filePath("b.pdf");
+        pdf(bad,"Scores rise. H. K. Voris");
+        pdf(good,"The Vietoris-Rips complex","Rips and Vietoris");
+        done=false;hits.clear();worker.search({bad,good},query,false);wait([&]{return done;});
+        check(hits.size()==1 && hits[0].path==good && hits[0].page==1 &&
+              hits[0].matching_pages==QList<int>({0,1}),"preview best phrase page, keep page order for navigation");
+        rendered=false;worker.preview(good,1,query,false);wait([&]{return rendered;});
+        check(!preview.hits.empty(),"highlight the hyphenated phrase");
+        rendered=false;worker.preview(bad,1,query,false);wait([&]{return rendered;});
+        check(preview.hits.empty(),"no highlight for rise or Voris");
+        qInfo("PASS: Vietoris-Rips phrase ranking and highlights");
+    }
     {
         QTemporaryDir boundaryDir;
         const auto spaced=boundaryDir.path()+"/spaced.pdf", embedded=boundaryDir.path()+"/embedded.pdf";
@@ -176,7 +198,7 @@ static void run(){try{
     const auto phraseRoot=root+"/phrase-search"; QDir().mkpath(phraseRoot);
     pdf(phraseRoot+"/body.pdf", "A spectral sequence converges");
     pdf(phraseRoot+"/wrapped.pdf", "A SPECTRAL\nsequence converges");
-    pdf(phraseRoot+"/spectral sequence.pdf", "sequence comes before spectral");
+    pdf(phraseRoot+"/a spectral sequence.pdf", "sequence comes before spectral");
     auto modes=new LibrarySelector(true,[](QString){},pane,phraseRoot,true);
     pane->set_current_widget(modes);pane->show_current_widget();
     auto modeEdit=modes->findChild<QLineEdit*>();
@@ -206,6 +228,8 @@ static void run(){try{
     wait([&]{return modes->get_view()->model()->rowCount()==3;});
     check(modeHeading()=="PDF contents · Fuzzy matching", "switching back restores fuzzy contents, including reordered words");
     wait([&]{return !phrasePreview->is_loading();});
+    check(modes->get_view()->model()->index(2,0).data().toString().endsWith("a spectral sequence.pdf"),
+          "adjacent phrases rank ahead of alphabetically earlier reordered results");
     check(phrasePreview->current_page()==1, "both modes still search PDF contents and preview a matching page");
     modeKey(Qt::Key_Tab);modeKey(Qt::Key_Tab); // Cancel a search before its queued replies arrive.
     settle(500);

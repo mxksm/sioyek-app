@@ -806,6 +806,7 @@ struct DocumentPickerEntry {
     int page = -1;
     QString snippet = {};
     QList<int> matching_pages = {};
+    int content_score = 0;
 };
 
 class PickerVimEditor;

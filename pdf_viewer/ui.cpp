@@ -4048,10 +4048,19 @@ LibrarySelector::LibrarySelector(bool fuzzy, std::function<void(QString)> on_don
     content_worker_.search_ready = [this](QList<PdfContentHit> hits, int done, int total, bool finished, int failures) {
         if (!contents_) return;
         const auto current = abstract_item_view->currentIndex();
-        const QString selected = current.isValid() ? entries_[current.data(PickerEntryRole).toInt()].value : QString();
+        // Let the top row follow better results arriving from later batches.
+        const QString selected = current.row() > 0 ? entries_[current.data(PickerEntryRole).toInt()].value : QString();
         for (const auto& hit : hits) {
             DocumentPickerEntry entry{hit.path, {}, {}, hit.path, false};
-            entry.page = hit.page; entry.matching_pages=hit.matching_pages; entries_.push_back(std::move(entry));
+            entry.page = hit.page;
+            entry.matching_pages = hit.matching_pages;
+            entry.content_score = hit.score;
+            entries_.push_back(std::move(entry));
+        }
+        if (!hits.empty() && !exact_matching_) {
+            std::stable_sort(entries_.begin(), entries_.end(), [](const auto& a, const auto& b) {
+                return a.content_score > b.content_score;
+            });
         }
         empty_message_ = finished ? "No matching text (scanned images need OCR)" : "Searching PDF text…";
         search_status_ = QString("%1/%2 files · %3 matching PDFs%4%5")

@@ -117,7 +117,7 @@ void PdfPickerWorker::run() {
                         buffer=fz_new_buffer_from_stext_page(ctx,text);
                         unsigned char* bytes=nullptr;
                         const auto length=fz_buffer_storage(ctx,buffer,&bytes);
-                        terms=fuzzy_pdf_terms(QString::fromUtf8(reinterpret_cast<char*>(bytes),int(length)),job.query);
+                        terms=PdfFuzzyQuery(job.query).match(QString::fromUtf8(reinterpret_cast<char*>(bytes),int(length))).terms;
                         fz_drop_buffer(ctx,buffer);buffer=nullptr;
                     }
                     for (const auto& term : terms) {
@@ -139,6 +139,7 @@ void PdfPickerWorker::run() {
             fz_catch(ctx) { result.error = QString::fromUtf8(fz_caught_message(ctx)); }
             if (!cancelled()) QMetaObject::invokeMethod(this,[this,g=job.generation,result]{ if(generation_==g && preview_ready) preview_ready(result); },Qt::QueuedConnection);
         } else {
+            const PdfFuzzyQuery fuzzy(job.query);
             QList<PdfContentHit> batch;
             int processed = 0, total_hits = 0, failures = 0;
             QElapsedTimer progress;progress.start();
@@ -192,10 +193,11 @@ void PdfPickerWorker::run() {
                 PdfContentHit hit{path,-1,{}, {}};
                 for(int p=0;p<pages.size() && !cancelled();++p) {
                     const auto text=pages[p].toString();
-                    const auto terms=job.exact ? QStringList{job.query} : fuzzy_pdf_terms(text,job.query);
+                    const auto match=job.exact ? PdfTextMatch{{job.query},1} : fuzzy.match(text);
+                    const auto& terms=match.terms;
                     const int at=terms.isEmpty() ? -1 : text.indexOf(terms.front(),0,Qt::CaseInsensitive);
                     if(at>=0) {
-                        if(hit.page<0) { hit.page=p; hit.snippet=(at>60?"…":"")+text.mid(std::max(0,at-60),180); }
+                        if(match.score>hit.score) { hit.score=match.score; hit.page=p; hit.snippet=(at>60?"…":"")+text.mid(std::max(0,at-60),180); }
                         hit.matching_pages.append(p);
                     }
                 }
