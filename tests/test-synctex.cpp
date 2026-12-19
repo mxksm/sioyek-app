@@ -35,6 +35,7 @@ static void wait_for_call(int count) {
 }
 static void run() {
     try {
+        check(!windows.empty() && windows.front()->doc(), "PDF loaded before testing pane geometry");
         auto owner = windows.front();
         const auto source = qEnvironmentVariable("SIOYEK_TEST_SOURCE");
         const auto pdf = owner->doc()->get_path();
@@ -73,6 +74,7 @@ static void run() {
         bool tested_multi_letter = false;
         for (auto orientation : {Qt::Horizontal, Qt::Vertical}) {
             owner->toggle_split(orientation); settle();
+            owner->pdf_splitter_->setSizes({420, 580}); settle();
             for (auto pane : {owner, owner->split_pane_.data()}) {
                 pane->do_synctex_forward_search(Path(pdf), Path(source.toStdWString()), 4, 0);
                 pane->dv()->set_zoom_level(0.35f, true);
@@ -105,6 +107,10 @@ static void run() {
                 settle(450);
                 check(pane->latex_error_badge->isVisible() && pane->latex_error_badge->text().contains("notes.tex:4"),
                     "error badge shows file and line even without a PDF reload");
+                const QRect viewport(pane->opengl_widget->mapTo(pane, QPoint()), pane->opengl_widget->size());
+                const auto badge = pane->latex_error_badge->geometry();
+                check(viewport.contains(badge) && std::abs(viewport.center().x() - badge.center().x()) <= 1 &&
+                    badge.bottom() >= viewport.bottom() - 100, "error stays bottom center in each unequal pane");
                 key(Qt::Key_S); key(Qt::Key_E);
                 wait_for_call(++count);
                 QFile clean(log);

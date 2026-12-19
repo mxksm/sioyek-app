@@ -591,6 +591,7 @@ void MainWidget::resizeEvent(QResizeEvent* resize_event) {
     main_window_height = pdf_splitter_ ? central_widget->height() : height();
     update_split_focus();
     if (!split_owner_) update_recent_tab_switcher();
+    position_latex_error();
     if (laser_pointer_) laser_pointer_->setGeometry(central_widget->rect());
     if (ink_lasso_) ink_lasso_->setGeometry(central_widget->rect());
 
@@ -1060,12 +1061,34 @@ void MainWidget::update_latex_error() {
         latex_error_badge->hide();
         return;
     }
-    const int available = std::max(1, width() - 44);
-    latex_error_badge->setText(latex_error_badge->fontMetrics().elidedText(
-        "se  |  " + latex_error_message, Qt::ElideRight, available));
-    latex_error_badge->adjustSize();
-    latex_error_badge->move((width() - latex_error_badge->width()) / 2, 10);
+    position_latex_error();
     latex_error_badge->show();
+}
+
+void MainWidget::position_latex_error() {
+    if (latex_error_message.isEmpty()) return;
+    // The primary MainWidget spans the entire splitter. Use the PDF viewport
+    // for both the text limit and the center, including in stacked splits.
+    const QRect area(opengl_widget->mapTo(this, QPoint()), opengl_widget->size());
+    const int limit = std::max(1, area.width() - 20);
+    latex_error_badge->setMaximumWidth(limit);
+    latex_error_badge->setText(latex_error_badge->fontMetrics().elidedText(
+        "se  |  " + latex_error_message, Qt::ElideRight, std::max(1, limit - 20)));
+    latex_error_badge->adjustSize();
+    QRect badge(QPoint(), latex_error_badge->size());
+    badge.moveCenter(area.center());
+    badge.moveBottom(area.bottom() - 10);
+
+    // Keep the same horizontal center when bottom tabs or status overlap.
+    auto avoid = [&](QWidget* overlay) {
+        if (!overlay || !overlay->isVisible()) return;
+        const QRect bounds(mapFromGlobal(overlay->mapToGlobal(QPoint())), overlay->size());
+        if (badge.intersects(bounds)) badge.moveBottom(bounds.top() - 7);
+    };
+    avoid(tab_owner()->floating_tabs_);
+    avoid(status_label);
+    avoid(pane_focus_indicator_);
+    latex_error_badge->move(badge.left(), std::max(area.top(), badge.top()));
 }
 
 void MainWidget::goto_latex_error() {
