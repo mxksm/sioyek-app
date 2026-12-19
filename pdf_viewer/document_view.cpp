@@ -153,8 +153,7 @@ bool DocumentView::set_offsets(float new_offset_x, float new_offset_y, bool forc
         if (new_offset_x < min_x_offset) { new_offset_x = min_x_offset; truncated = true; }
     }
 
-    //offset_x = new_offset_x;
-    //offset_y = new_offset_y;
+    if (section_anchor_y && std::abs(new_offset_y - get_offset_y()) > 0.01f) section_anchor_y.reset();
     offset = absolute_to_virtual_pos(AbsoluteDocumentPos{new_offset_x, new_offset_y});
     return truncated;
 }
@@ -295,6 +294,7 @@ void DocumentView::set_offset_y(float new_offset_y) {
         float max_y_offset = max_virtual_y - halfscreen_offset;
 
         AbsoluteDocumentPos current = get_offsets();
+        if (std::abs(new_offset_y - current.y) > 0.01f) section_anchor_y.reset();
         current.y = new_offset_y;
         VirtualPos new_pos = absolute_to_virtual_pos(current);
         offset.y = new_pos.y;
@@ -781,6 +781,7 @@ void DocumentView::open_document(const std::wstring& doc_path,
     bool load_prev_state,
     std::optional<OpenedBookState> prev_state,
     bool force_load_dimensions) {
+    section_anchor_y.reset();
     reload_bars.clear();
     last_opened_file_path = doc_path;
 

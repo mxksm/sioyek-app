@@ -32,11 +32,23 @@ static void run() {
     view->set_zoom_level(2,true);
     view->set_offset_y(10);
     auto next=[&]{key(Qt::Key_BracketRight,"]");key(Qt::Key_S,"s");};
-    next(); auto first=view->get_offset_y();
-    check(first>10,"first section");
-    next(); check(view->get_offset_y()>first+5 && view->get_offset_y()<790,"nested same-page section");
+    auto check_centered=[&](int page){
+        const float zoom=view->get_zoom_level(), x=view->get_offset_x(), y=view->get_offset_y();
+        check(view->get_center_page_number()==page,"section page");
+        key(Qt::Key_Z,"z");key(Qt::Key_Z,"z");
+        check(std::abs(view->get_offset_y()-y)<1 && std::abs(view->get_offset_x()-x)<1 &&
+              std::abs(view->get_zoom_level()-zoom)<0.001,"section jump matches zz");
+    };
+    next(); check_centered(0);
+    const auto first=view->section_anchor_y;
+    next(); check(view->section_anchor_y>first,"nested same-page section");
     key(Qt::Key_BracketLeft,"[");key(Qt::Key_S,"s");
-    check(std::abs(view->get_offset_y()-first)<1,"previous section");
+    check(view->section_anchor_y==first,"previous section");
+    for(int i=0;i<4;i++) next();
+    check_centered(1);
+    key(Qt::Key_BracketLeft,"[");key(Qt::Key_S,"s");
+    check_centered(0);
+    view->set_offset_y(320);
     pane->doc()->add_bookmark(L"One",450);
     pane->doc()->add_bookmark(L"Two",590);
     key(Qt::Key_BracketRight,"]");key(Qt::Key_A,"a");

@@ -1,3 +1,4 @@
+#include <QStandardPaths>
 #include "recent_tab_switcher.h"
 #include <QCryptographicHash>
 #include <QGraphicsOpacityEffect>
@@ -1023,6 +1024,87 @@ void MainWidget::update_text_selection(AbsoluteDocumentPos abs_mpos) {
 }
 
 
+// Failed builds can leave the PDF untouched. Watch the log independently
+// and only read it when the active document or log metadata changes.
+void MainWidget::update_latex_error() {
+    const QString pdf = doc() ? QString::fromStdWString(doc()->get_path()) : QString();
+    const QString path = pdf.endsWith(".pdf", Qt::CaseInsensitive) ? pdf.chopped(4) + ".log" : QString();
+    const QFileInfo info(path);
+    const qint64 size = !path.isEmpty() && info.isFile() ? info.size() : -1;
+    const qint64 stamp = size >= 0 ? info.lastModified().toMSecsSinceEpoch() : 0;
+    if (path != latex_log_path || stamp != latex_log_time || size != latex_log_size) {
+        latex_log_path = path;
+        latex_log_time = stamp;
+        latex_log_size = size;
+        latex_error_source.clear();
+        latex_error_message.clear();
+        latex_error_line = 0;
+        QFile log(path);
+        if (size > 0 && log.open(QIODevice::ReadOnly) && log.peek(128).startsWith("This is ")) {
+            static const QRegularExpression diagnostic(
+                R"(^(.+\.(?:tex|sty|cls|bib|bbl|ltx)):(\d+):\s*(.+)$)", QRegularExpression::CaseInsensitiveOption);
+            // Bound work on runaway logs. VimTeX uses -file-line-error.
+            while (!log.atEnd() && log.pos() < 2 * 1024 * 1024) {
+                const QString text = QString::fromUtf8(log.readLine(8192)).trimmed();
+                const auto match = diagnostic.match(text);
+                if (!match.hasMatch() || match.captured(2).toInt() <= 0) continue;
+                latex_error_source = resolve_synctex_source(pdf, match.captured(1));
+                latex_error_line = match.captured(2).toInt();
+                latex_error_message = QFileInfo(match.captured(1)).fileName() + ":" +
+                    match.captured(2) + "  " + match.captured(3);
+                break;
+            }
+        }
+    }
+    if (latex_error_message.isEmpty()) {
+        latex_error_badge->hide();
+        return;
+    }
+    const int available = std::max(1, width() - 44);
+    latex_error_badge->setText(latex_error_badge->fontMetrics().elidedText(
+        "se  |  " + latex_error_message, Qt::ElideRight, available));
+    latex_error_badge->adjustSize();
+    latex_error_badge->move((width() - latex_error_badge->width()) / 2, 10);
+    latex_error_badge->show();
+}
+
+void MainWidget::goto_latex_error() {
+    update_latex_error();
+    if (!latex_error_line) show_error_message(L"No LaTeX error found for this PDF.");
+    else if (latex_error_source.isEmpty()) show_error_message(L"Could not locate the source file for this error.");
+    else jump_to_source(latex_error_source, latex_error_line, 0);
+}
+
+bool MainWidget::jump_to_source(const QString& source, int line, int column) {
+    QStringList args = QProcess::splitCommand(QString::fromStdWString(tab_owner()->inverse_search_command));
+    QProcess process;
+    if (args.empty() || args.join(" ").contains("VimtexInverseSearch")) {
+        // Keep filenames from compiler logs out of Ex commands, including quotes.
+        QString editor = args.empty() ? QString("nvim") : args.front();
+        auto env = QProcessEnvironment::systemEnvironment();
+        env.remove("DYLD_INSERT_LIBRARIES");
+        env.insert("SIOYEK_ERROR_SOURCE", source);
+        env.insert("PATH", env.value("PATH") + ":/opt/homebrew/bin:/usr/local/bin");
+        if (editor == "nvim") editor = QStandardPaths::findExecutable(editor, env.value("PATH").split(":"));
+        process.setProcessEnvironment(env);
+        args = QStringList{editor, "--headless", "-c",
+            QString("call vimtex#view#inverse_search_cmd(%1, $SIOYEK_ERROR_SOURCE, %2)").arg(line).arg(column),
+            "-c", "qa!"};
+    } else {
+        // Split before replacing placeholders so a filename stays one argument.
+        for (auto& arg : args) {
+            arg.replace("%3", QString::number(column));
+            arg.replace("%2", QString::number(line));
+            arg.replace("%1", source);
+        }
+    }
+    process.setProgram(args.front());
+    process.setArguments(args.mid(1));
+    if (process.startDetached()) return true;
+    show_error_message(L"Could not start the inverse-search command. Check its executable path.");
+    return false;
+}
+
 void MainWidget::closeEvent(QCloseEvent* /*close_event*/) {
     handle_close_event();
 }
@@ -1146,6 +1228,16 @@ MainWidget::MainWidget(fz_context* mupdf_context,
     status_label->setLayout(status_label_layout);
 
     opengl_widget->stackUnder(status_label);
+    latex_error_badge = new QLabel(this);
+    latex_error_badge->setTextFormat(Qt::PlainText);
+    latex_error_badge->setAttribute(Qt::WA_TransparentForMouseEvents);
+    latex_error_badge->setStyleSheet("background:#8b2230;color:white;padding:4px 10px;");
+    latex_error_badge->hide();
+    auto log_timer = new QTimer(this);
+    connect(log_timer, &QTimer::timeout, this, [this] {
+        if (isVisible()) update_latex_error();
+    });
+    log_timer->start(350);
 
     // automatically open the helper window in second monitor
 
@@ -6194,21 +6286,7 @@ std::wstring MainWidget::synctex_under_pos(WindowPos position) {
             }
 
 #endif
-            // Split the template first so spaces or quotes in source filenames
-            // cannot create extra process arguments.
-            QStringList args = QProcess::splitCommand(QString::fromStdWString(source_command));
-            if (args.empty()) break;
-            for (auto& arg : args) {
-                // Keep placeholder numbers stable even for an argument that
-                // contains only %2 or %3 (QString::arg renumbers those).
-                arg.replace("%3", QString::number(column));
-                arg.replace("%2", QString::number(line));
-                arg.replace("%1", source);
-            }
-            if (!QProcess::startDetached(args[0], args.mid(1))) {
-                show_error_message(L"Could not start the inverse-search command. Check its executable path.");
-                return L"";
-            }
+            if (!jump_to_source(source, line, column)) return L"";
             // SyncTeX can return several nearby nodes. One click must produce
             // one editor jump, not a burst of competing callbacks.
             return source.toStdWString() + L":" + std::to_wstring(line);

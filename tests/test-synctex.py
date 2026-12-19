@@ -79,6 +79,13 @@ AP=PV,\qquad a_{ij}=0\ \mathrm{unless}\ g_i\leq g_j,\qquad h_i<h_j.
     subprocess.run([latex, '-interaction=nonstopmode', '-halt-on-error', '-synctex=1',
                     '-output-directory=build', 'notes.tex'], cwd=project, check=True,
                    stdout=subprocess.DEVNULL)
+    # Capture a real file-line-error log without touching the good PDF.
+    good = source.read_text()
+    source.write_text(good.replace('Source jump marker', r'\BadCommand Source jump marker'))
+    failed = subprocess.run([latex, '-file-line-error', '-interaction=nonstopmode',
+                             '-halt-on-error', 'notes.tex'], cwd=project, stdout=subprocess.DEVNULL)
+    assert failed.returncode != 0
+    source.write_text(good)
     capture = project / 'capture.py'
     capture.write_text('import json,sys\nwith open(sys.argv[1], "a") as f: f.write(json.dumps(sys.argv[2:]) + "\\n")\n')
     env = os.environ.copy()

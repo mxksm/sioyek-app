@@ -497,6 +497,13 @@ public:
     QLabel* status_label_left = nullptr;
     QLabel* status_label_right = nullptr;
     QWidget* status_label = nullptr;
+    QLabel* latex_error_badge = nullptr;
+    QString latex_log_path, latex_error_source, latex_error_message;
+    qint64 latex_log_time = 0, latex_log_size = -1;
+    int latex_error_line = 0;
+    void update_latex_error();
+    void goto_latex_error();
+    bool jump_to_source(const QString& source, int line, int column);
     QLabel* status_ink_swatch_ = nullptr;
     QTimer* status_zoom_timer_ = nullptr;
     QTimer* status_message_timer_ = nullptr;

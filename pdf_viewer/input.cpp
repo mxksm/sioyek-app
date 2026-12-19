@@ -4962,13 +4962,14 @@ public:
         auto document = widget->doc();
         if (!document) return;
         auto view = widget->dv();
-        std::vector<std::pair<float,std::wstring>> targets;
+        struct Target { float y; std::wstring title; int page = -1; };
+        std::vector<Target> targets;
         if constexpr (Sections) {
             auto visit = [&](auto& self, const auto& nodes) -> void {
                 for (auto node : nodes) {
                     if (node->page >= 0 && node->page < document->num_pages()) {
                         float y = std::isfinite(node->y) ? std::max(0.f, node->y) : 0.f;
-                        targets.emplace_back(document->get_accum_page_height(node->page) + y, node->title);
+                        targets.push_back({document->get_accum_page_height(node->page) + y, node->title, node->page});
                     }
                     self(self, node->children);
                 }
@@ -4976,19 +4977,20 @@ public:
             visit(visit, document->get_toc());
         } else {
             for (const auto& note : document->get_bookmarks())
-                targets.emplace_back(note.get_y_offset(), L"Bookmark");
+                targets.push_back({note.get_y_offset(), L"Bookmark"});
             for (const auto& mark : document->get_highlights())
-                targets.emplace_back(std::min(mark.selection_begin.y, mark.selection_end.y), L"Highlight");
+                targets.push_back({std::min(mark.selection_begin.y, mark.selection_end.y), L"Highlight"});
         }
-        std::sort(targets.begin(), targets.end());
+        std::stable_sort(targets.begin(), targets.end(), [](const Target& a, const Target& b) { return a.y < b.y; });
         if (!Forward) std::reverse(targets.begin(), targets.end());
         float from = view->get_offset_y();
+        if constexpr (Sections) from = view->section_anchor_y.value_or(from);
         int remaining = std::max(1, num_repeats);
-        const std::pair<float,std::wstring>* destination = nullptr;
+        const Target* destination = nullptr;
         for (const auto& target : targets) {
-            if ((Forward ? target.first - from : from - target.first) <= 1.f) continue;
+            if ((Forward ? target.y - from : from - target.y) <= 1.f) continue;
             destination = &target;
-            from = target.first;
+            from = target.y;
             if (--remaining == 0) break;
         }
         if (!destination) {
@@ -4996,8 +4998,16 @@ public:
                 : (Forward ? L"No later location" : L"No earlier location"), 1200);
             return;
         }
-        view->set_offset_y(destination->first);
-        widget->set_status_message(destination->second, 1200);
+        if constexpr (Sections) {
+            const int page = destination->page;
+            view->goto_offset_within_page(page, document->get_page_height(page) / 2.f);
+            widget->handle_fit_to_page_width(false);
+            view->center_page();
+            view->section_anchor_y = destination->y;
+        } else {
+            view->set_offset_y(destination->y);
+        }
+        widget->set_status_message(destination->title, 1200);
         widget->invalidate_render();
     }
 };
@@ -5806,6 +5816,14 @@ public:
         widget->overview_under_pos({ mouse_pos.x(), mouse_pos.y() });
     }
 
+};
+
+class GotoLatexErrorCommand : public Command {
+public:
+    static inline const std::string cname = "goto_latex_error";
+    static inline const std::string hname = "Go to the first LaTeX error in the editor";
+    GotoLatexErrorCommand(MainWidget* w) : Command(cname, w) {}
+    void perform() override { widget->goto_latex_error(); }
 };
 
 class OpenLatexSourceCommand : public Command {
@@ -8123,6 +8141,7 @@ CommandManager::CommandManager(ConfigManager* config_manager) {
     register_command<ReloadConfigCommand>();
     register_command<SynctexUnderCursorCommand>();
     register_command<OpenLatexSourceCommand>();
+    register_command<GotoLatexErrorCommand>();
     register_command<SynctexSelectLineCommand>();
     register_command<SynctexUnderRulerCommand>();
     register_command<SetStatusStringCommand>();

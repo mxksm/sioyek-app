@@ -99,6 +99,20 @@ static void run() {
                         code >= Qt::Key_A && code <= Qt::Key_Z ? QString(QChar(code + (modifiers.testFlag(Qt::ShiftModifier) ? 0 : 32))) : QString());
                     QApplication::sendEvent(pane, &event);
                 };
+                const auto log = build.filePath("notes.log");
+                check(QFile::remove(log) && QFile::copy(QFileInfo(source).dir().filePath("notes.log"), log),
+                    "install failed build log");
+                settle(450);
+                check(pane->latex_error_badge->isVisible() && pane->latex_error_badge->text().contains("notes.tex:4"),
+                    "error badge shows file and line even without a PDF reload");
+                key(Qt::Key_S); key(Qt::Key_E);
+                wait_for_call(++count);
+                QFile clean(log);
+                check(clean.open(QIODevice::WriteOnly), "replace log after successful build");
+                clean.write("This is pdfTeX\nOutput written on notes.pdf\n");
+                clean.close();
+                settle(450);
+                check(!pane->latex_error_badge->isVisible(), "successful build clears badge");
                 key(Qt::Key_S); key(Qt::Key_O);
                 check(!pane->pending_command_instance, "so opens the project without a line prompt");
                 key(Qt::Key_S); key(Qt::Key_D);

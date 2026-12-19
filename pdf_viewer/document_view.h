@@ -74,6 +74,8 @@ public:
     // whether we should show a keyboard text selection marker at the end/begin of current
     // text selection (depending on `mark_end` value)
     bool should_show_text_selection_marker = false;
+    // A centered page can represent several distinct outline destinations.
+    std::optional<float> section_anchor_y;
     std::optional<DocumentRect> text_cursor_rect;
     std::vector<DocumentRect> reload_bars;
     bool mark_end = true;
