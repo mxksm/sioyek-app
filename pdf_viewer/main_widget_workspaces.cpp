@@ -117,6 +117,8 @@ persistence::WorkspaceSnapshot MainWidget::workspace_snapshot() {
         saved.path = stored_path(pane->doc()->get_path());
         saved.view = pane->main_document_view->get_state().book_state;
         saved.navigation_history = pane->navigation_history_json();
+        for (const auto& path : owner->window_tabs.pane_history(pane != owner))
+            saved.recent_tabs.append(stored_path(path));
         for (const auto& path : paths) {
             auto state = pane->window_tabs.state(path);
             if (pane->doc()->get_path() == path) state = saved.view;
@@ -223,6 +225,8 @@ bool MainWidget::apply_workspace_snapshot(const persistence::WorkspaceSnapshot& 
         for (auto it = state.tab_views.cbegin(); it != state.tab_views.cend(); ++it)
             pane->window_tabs.save(restored_path(it.key()), *it);
         pane->main_document_view->set_book_state(state.view);
+        for (auto it = state.recent_tabs.crbegin(); it != state.recent_tabs.crend(); ++it)
+            owner->window_tabs.visit_pane(pane != owner, get_canonical_path(restored_path(*it)));
         pane->record_current_tab(false);
         pane->restore_navigation_history(state.navigation_history);
         pane->invalidate_render();
@@ -232,6 +236,8 @@ bool MainWidget::apply_workspace_snapshot(const persistence::WorkspaceSnapshot& 
     if (snapshot.panes.size() == 2) {
         owner->toggle_split(snapshot.orientation);
         if (!owner->split_pane_) { error = "Could not create the workspace split."; return false; }
+        // The temporary clone used to create the split was never visited.
+        owner->window_tabs.reset_second_history();
         if (!open_pane(owner->split_pane_, snapshot.panes[1])) return false;
         // Size the central widget before applying a ratio; a new Qt widget still
         // has placeholder geometry until the next event loop.

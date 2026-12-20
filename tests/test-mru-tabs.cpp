@@ -156,6 +156,32 @@ static void run_test() {
         release_control(right);
         check(right->doc()->get_path() == final_choice, "Escape cancels without opening the pending choice");
         qInfo("PASS: MRU overlay order, highlight, focus, split centering, scrolling and dismissal");
+        auto alternate = [&](int side, int left, int second) {
+            pane->focus_split_pane(side);
+            pane->active_pane()->execute_macro_if_enabled(L"goto_recent_tab");
+            settle();
+            expect(pane, left); expect(pane->split_pane_, second);
+        };
+        pane->select_tab(0); pane->select_tab(1);
+        right->open_document(path(2)); right->open_document(path(3));
+        alternate(0, 0, 3);
+        alternate(1, 0, 2);
+        alternate(0, 1, 2);
+        alternate(1, 1, 3);
+        pane->swap_split_panes(); settle();
+        alternate(0, 2, 1);
+        alternate(1, 2, 0);
+        pane->toggle_split(); settle();
+        pane->toggle_split(); settle();
+        alternate(0, 3, 0);
+        alternate(1, 3, 1);
+        const auto split_workspace = pane->capture_workspace();
+        QString split_error;
+        check(pane->apply_workspace(split_workspace, split_error), "restore both alternate histories");
+        settle();
+        alternate(0, 2, 1);
+        alternate(1, 2, 0);
+        qInfo("PASS: alternate tabs follow each PDF through focus, swap and split reopen");
         // A workspace replaces the tab set but leaves document history behind.
         pane->toggle_split();
         pane->window_tabs = {};

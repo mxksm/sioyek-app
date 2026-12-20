@@ -138,6 +138,8 @@ void MainWidget::record_current_tab(bool restore_view) {
         const auto visit = tab_owner()->rearranging_panes_ ? WindowTabs<OpenedBookState>::Visit::Preserve : WindowTabs<OpenedBookState>::Visit::Record;
         window_tabs.select(path, visit);
         if (split_owner_) split_owner_->window_tabs.select(path, visit);
+        if (!tab_owner()->rearranging_panes_)
+            tab_owner()->window_tabs.visit_pane(split_owner_ != nullptr, path);
     }
     refresh_titlebar();
 }

@@ -175,6 +175,7 @@ void MainWidget::swap_split_panes() {
     QScopedValueRollback<bool> rearranging(owner->rearranging_panes_, true);
     const auto first = owner->main_document_view->get_state();
     const auto second = other->main_document_view->get_state();
+    owner->window_tabs.swap_pane_history();
     owner->open_document(second);
     other->open_document(first);
     // Preserve independent views even when both panes contain the same PDF.
@@ -288,6 +289,8 @@ void MainWidget::toggle_split(Qt::Orientation orientation) {
             qWarning("Could not save workspace reading state: %s", qPrintable(workspace_error));
         MainWidget* right = split_pane_;
         remembered_split_focus_second_ = active_pane() == right;
+        // Keep the surviving pane in slot zero while the split is hidden.
+        if (remembered_split_focus_second_) window_tabs.swap_pane_history();
         MainWidget* companion = remembered_split_focus_second_ ? this : right;
         remembered_split_view_.reset();
         if (companion->doc() && window_tabs.index(companion->doc()->get_path()) >= 0)
@@ -343,6 +346,7 @@ void MainWidget::toggle_split(Qt::Orientation orientation) {
     const bool focus_second = !restoring_companion || remembered_split_focus_second_;
     if (restoring_companion && focus_second) {
         std::swap(state, companion_state);
+        window_tabs.swap_pane_history();
         open_document(state.document_path);
     }
     remembered_split_view_.reset();
@@ -360,6 +364,9 @@ void MainWidget::toggle_split(Qt::Orientation orientation) {
     else if (mode == PdfViewOpenGLWidget::ColorPalette::Custom) right->set_custom_color_mode();
     else right->set_light_mode();
     right->open_document(companion_state.document_path);
+    if (!restoring_companion) window_tabs.reset_second_history();
+    window_tabs.visit_pane(false, state.document_path);
+    window_tabs.visit_pane(true, companion_state.document_path);
     right->main_document_view->set_book_state(companion_state.book_state);
     windows.push_back(right);
 

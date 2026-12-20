@@ -10,6 +10,8 @@ template<class State> class WindowTabs {
     std::vector<Tab> entries;
     int selected = -1;
     std::vector<std::wstring> recent;
+    // Independent alternate-tab stacks. Window focus and Ctrl+Tab still use recent.
+    std::vector<std::wstring> pane_recent[2];
     std::vector<std::wstring> cycle_order;
     int cycle_index = 0;
     void promote(const std::wstring& path) {
@@ -17,6 +19,21 @@ template<class State> class WindowTabs {
         recent.insert(recent.begin(), path);
     }
 public:
+    void visit_pane(bool second, const std::wstring& path) {
+        if (index(path) < 0) return;
+        auto& order = pane_recent[second];
+        order.erase(std::remove(order.begin(), order.end(), path), order.end());
+        order.insert(order.begin(), path);
+    }
+    std::wstring alternate(bool second, const std::wstring& current) const {
+        for (const auto& path : pane_recent[second])
+            if (path != current) return path;
+        return {};
+    }
+    const std::vector<std::wstring>& pane_history(bool second) const { return pane_recent[second]; }
+    void swap_pane_history() { pane_recent[0].swap(pane_recent[1]); }
+    void reset_second_history() { pane_recent[1].clear(); }
+
     enum class Visit { Record, Preserve };
     const std::vector<std::wstring>& cycling_paths() const { return cycle_order; }
     int cycling_index() const { return cycle_order.empty() ? -1 : cycle_index; }
@@ -104,6 +121,8 @@ public:
         if (i < 0) return;
         finish_cycle();
         recent.erase(std::remove(recent.begin(), recent.end(), path), recent.end());
+        for (auto& order : pane_recent)
+            order.erase(std::remove(order.begin(), order.end(), path), order.end());
         entries.erase(entries.begin() + i);
         if (i < selected) --selected;
         else if (i == selected) selected = recent.empty() ? -1 : index(recent.front());
@@ -113,5 +132,7 @@ public:
         int i = index(old_path);
         if (i >= 0) entries[i].path = new_path;
         for (auto& path : recent) if (path == old_path) path = new_path;
+        for (auto& order : pane_recent)
+            for (auto& path : order) if (path == old_path) path = new_path;
     }
 };

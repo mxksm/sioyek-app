@@ -3347,6 +3347,14 @@ public:
     SelectRecentTabCommand(MainWidget* w) : Command(cname, w) {}
     void perform() override {
         widget->finish_recent_tab_cycle(false);
+        auto owner = widget->tab_owner();
+        if (owner->split_pane_) {
+            auto pane = owner->active_pane();
+            const auto current = pane->doc() ? pane->doc()->get_path() : L"";
+            const auto next = owner->window_tabs.alternate(pane != owner, current);
+            if (!next.empty()) pane->handle_goto_tab(next);
+            return;
+        }
         widget->cycle_recent_tab(1);
         widget->finish_recent_tab_cycle(true);
     }

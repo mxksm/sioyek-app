@@ -61,6 +61,7 @@ QJsonObject WorkspaceSnapshot::to_json() const {
         item["view"] = view_to_json(pane.view);
         item["tab_views"] = states;
         item["navigation_history"] = pane.navigation_history;
+        item["recent_tabs"] = QJsonArray::fromStringList(pane.recent_tabs);
         views.append(item);
     }
     result["tabs"] = QJsonArray::fromStringList(tabs);
@@ -104,6 +105,10 @@ std::optional<WorkspaceSnapshot> WorkspaceSnapshot::from_json(const QJsonObject&
             pane.tab_views[path] = *state;
         }
         pane.navigation_history = object["navigation_history"].toObject();
+        for (const auto& entry : object["recent_tabs"].toArray()) {
+            const auto path = entry.toString();
+            if (result.tabs.contains(path) && !pane.recent_tabs.contains(path)) pane.recent_tabs.append(path);
+        }
         result.panes.push_back(std::move(pane));
     }
     for (const auto& item : json["recent_tabs"].toArray()) {
@@ -123,6 +128,7 @@ WorkspaceSnapshot WorkspaceSnapshot::available(const std::function<bool(const QS
     for (const auto& path : tabs) if (exists(path)) result.tabs.append(path);
     for (const auto& path : recent_tabs) if (result.tabs.contains(path)) result.recent_tabs.append(path);
     for (auto& pane : result.panes) {
+        pane.recent_tabs.removeIf([&](const auto& path) { return !result.tabs.contains(path); });
         for (auto it = pane.tab_views.begin(); it != pane.tab_views.end();) {
             if (!result.tabs.contains(it.key())) it = pane.tab_views.erase(it);
             else ++it;

@@ -2,6 +2,23 @@
 #include <cassert>
 #include <iostream>
 int main() {
+    WindowTabs<int> split;
+    split.add(L"a"); split.add(L"b"); split.add(L"c");
+    split.visit_pane(false, L"a");
+    split.visit_pane(false, L"b");
+    split.visit_pane(true, L"b");
+    assert(split.alternate(true, L"b").empty());
+    split.visit_pane(true, L"c");
+    split.visit_pane(true, L"b");
+    split.swap_pane_history();
+    assert(split.alternate(false, L"b") == L"c");
+    assert(split.alternate(true, L"b") == L"a");
+    split.rename(L"a", L"renamed");
+    assert(split.alternate(true, L"b") == L"renamed");
+    split.remove(L"c");
+    split.add(L"c");
+    assert(split.alternate(false, L"b").empty());
+
     WindowTabs<int> restored;
     restored.add(L"a", false); restored.add(L"b", false); restored.add(L"c", false);
     restored.restore_recent({L"b", L"missing", L"b", L"c"});

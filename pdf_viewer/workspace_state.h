@@ -21,6 +21,7 @@ struct PaneSnapshot {
     OpenedBookState view{1.0f, 0.0f, 0.0f};
     QMap<QString, OpenedBookState> tab_views;
     QJsonObject navigation_history;
+    QStringList recent_tabs;
     QJsonObject extra;
     QMap<QString, OpenedBookState> reading_views() const;
 };
