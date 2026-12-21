@@ -113,6 +113,18 @@ static void check_badge_hints(MainWidget* owner){
 static void run(){try{
     STATUS_BADGE_VISIBILITY=TAB_BAR_VISIBILITY=1;NAVIGATION_UI_FADE_DURATION=0;
     auto owner=windows.front();owner->resize(1200,900);owner->activateWindow();QApplication::setActiveWindow(owner);owner->setFocus();settle();
+    auto toggle = [owner] {
+        auto command = owner->command_manager->get_command_with_name(owner, "toggle_shadows");
+        check(bool(command), "shadow toggle is registered");
+        owner->handle_command_types(std::move(command), 0);
+        settle();
+    };
+    auto shadow_off = [](QWidget* panel) {
+        QRectF rect(0, 0, 160, 40);
+        return panel->graphicsEffect()->boundingRectFor(rect) == rect;
+    };
+    check(shadow_off(owner->floating_tabs_), "shadows default off");
+    toggle();
     check_shadow(owner->floating_tabs_);
     check_shadow(owner->command_hints_label);
     check_shadow(owner->text_command_line_edit_container);
@@ -136,6 +148,9 @@ static void run(){try{
     test_menus(right);owner->pdf_splitter_->setSizes({400,600});settle();check_status(owner);check_status(right);
     owner->toggle_split(Qt::Vertical);settle();check_status(owner);check_status(right);
     owner->on_config_file_changed(nullptr);right->on_config_file_changed(nullptr);
+    toggle();
+    check(shadow_off(owner->floating_tabs_) && shadow_off(right->status_label) &&
+          shadow_off(owner->command_hints_label), "toggle clears shadows across split panes");
     owner->grab().save("/tmp/sioyek-compact-status-window.png");
     qInfo("PASS: floating list/table menus, Vim selection/deletion, compact status, zoom timeout, split geometry");result=0;QCoreApplication::exit(0);
 }catch(const std::exception& e){qCritical("FAIL: %s",e.what());QCoreApplication::exit(1);}}

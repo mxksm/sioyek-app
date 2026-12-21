@@ -12,6 +12,7 @@
 
 int FONT_SIZE = -1;
 int STATUS_BAR_FONT_SIZE = -1;
+bool SHOW_SHADOWS = false;
 bool COMPACT_STATUS_BAR = true;
 std::wstring TAB_BAR_POSITION = L"top_center";
 std::wstring STATUS_BADGE_POSITION = L"bottom_right";
@@ -1113,6 +1114,7 @@ ConfigManager::ConfigManager(const Path& default_path, const Path& auto_path, co
     for (int i=0; i<10; ++i) add_string(L"theme_slot_" + std::to_wstring(i), &THEME_SLOTS[i]);
     add_string(L"path_aliases", &PATH_ALIASES);
     add_string(L"annotations_directory", &ANNOTATIONS_DIR_PATH);
+    add_bool(L"show_shadows", &SHOW_SHADOWS);
     add_bool(L"compact_status_bar", &COMPACT_STATUS_BAR);
     add_string(L"status_badge_position", &STATUS_BADGE_POSITION);
     add_string(L"tab_bar_position", &TAB_BAR_POSITION);

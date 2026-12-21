@@ -7249,6 +7249,23 @@ public:
     bool requires_document() { return true; }
 };
 
+extern bool SHOW_SHADOWS;
+
+class ToggleShadowsCommand : public Command {
+public:
+    static inline const std::string cname = "toggle_shadows";
+    static inline const std::string hname = "Toggle shadows on floating windows and badges";
+    ToggleShadowsCommand(MainWidget* w) : Command(cname, w) {}
+
+    void perform() override {
+        SHOW_SHADOWS = !SHOW_SHADOWS;
+        widget->on_config_changed("show_shadows");
+        widget->set_status_message(SHOW_SHADOWS ? L"Shadows on" : L"Shadows off", 1200);
+    }
+
+    bool requires_document() override { return false; }
+};
+
 class ToggleStatusbarCommand : public Command {
 public:
     static inline const std::string cname = "toggle_statusbar";
@@ -8194,6 +8211,7 @@ CommandManager::CommandManager(ConfigManager* config_manager) {
     register_command<CopyWindowSizeConfigCommand>();
     register_command<ToggleSelectHighlightCommand>();
     register_command<OpenLastDocumentCommand>();
+    register_command<ToggleShadowsCommand>();
     register_command<ToggleStatusbarCommand>();
     register_command<StartReadingCommand>();
     register_command<StopReadingCommand>();

@@ -163,6 +163,7 @@ extern float SMALL_PIXMAP_SCALE;
 extern std::wstring EXECUTE_COMMANDS[26];
 extern float HIGHLIGHT_COLORS[26 * 3];
 extern int STATUS_BAR_FONT_SIZE;
+extern bool SHOW_SHADOWS;
 extern bool COMPACT_STATUS_BAR;
 extern std::wstring STATUS_BADGE_POSITION;
 extern std::wstring TAB_BAR_POSITION;
@@ -518,6 +519,7 @@ public:
 // Qt allows one graphics effect per widget. Paint the shadow with the
 // existing tab fade, without blurring a full picker pixmap on each keystroke.
 class FloatingPanelEffect final : public QGraphicsOpacityEffect {
+    bool shadows = SHOW_SHADOWS;
     static constexpr int radius = 18;
     static constexpr int offset = 4;
 public:
@@ -525,12 +527,21 @@ public:
         setOpacity(1);
     }
 
+    void refreshShadows() {
+        if (shadows == SHOW_SHADOWS) return;
+        shadows = SHOW_SHADOWS;
+        updateBoundingRect();
+        update();
+    }
+
     QRectF boundingRectFor(const QRectF& rect) const override {
+        if (!shadows) return rect;
         return rect.adjusted(-radius, offset-radius, radius, offset+radius);
     }
 
 protected:
     void draw(QPainter* painter) override {
+        if (!shadows) return QGraphicsOpacityEffect::draw(painter);
         if (opacity() <= 0) return;
         const QRectF panel = sourceBoundingRect();
         painter->save();
@@ -2391,6 +2402,15 @@ void MainWidget::move_document_screens(int num_screens) {
 }
 
 void MainWidget::on_config_file_changed(ConfigManager* /*new_config*/) {
+    // The preference is shared by all windows, including inactive split panes.
+    static bool last_shadows = SHOW_SHADOWS;
+    if (last_shadows != SHOW_SHADOWS) {
+        last_shadows = SHOW_SHADOWS;
+        for (auto panel : QApplication::allWidgets()) {
+            if (auto effect = dynamic_cast<FloatingPanelEffect*>(panel->graphicsEffect()))
+                effect->refreshShadows();
+        }
+    }
     // Compare the final value after local overrides. Reloading a theme also
     // rereads all preference layers and should preserve a manual pen width.
     const float width = std::clamp(DEFAULT_FREEHAND_THICKNESS, 0.1f, 100.0f);
