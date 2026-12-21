@@ -110,8 +110,14 @@ static void run() {
                 const QRect viewport(pane->opengl_widget->mapTo(pane, QPoint()), pane->opengl_widget->size());
                 const auto badge = pane->latex_error_badge->geometry();
                 check(viewport.contains(badge) && std::abs(viewport.center().x() - badge.center().x()) <= 1 &&
-                    badge.bottom() >= viewport.bottom() - 100, "error stays bottom center in each unequal pane");
-                key(Qt::Key_S); key(Qt::Key_E);
+                    badge.bottom() == viewport.bottom() - 8 && badge.height() == pane->status_label_left->sizeHint().height() + 8, "error stays bottom center in each unequal pane");
+                key(Qt::Key_S);
+                settle(500); // Include a log refresh while the status reads Awaiting key.
+                check(pane->command_hints_label->isVisible(), "s displays shortcut hints");
+                check(pane->latex_error_badge->geometry() == badge, "hints do not displace the error");
+                check(pane->children().indexOf(pane->command_hints_label) > pane->children().indexOf(pane->latex_error_badge),
+                    "hints stack above the error");
+                key(Qt::Key_E);
                 wait_for_call(++count);
                 QFile clean(log);
                 check(clean.open(QIODevice::WriteOnly), "replace log after successful build");

@@ -1065,6 +1065,8 @@ void MainWidget::update_latex_error() {
     latex_error_badge->show();
 }
 
+static constexpr int badge_inset = 8;
+
 void MainWidget::position_latex_error() {
     if (latex_error_message.isEmpty()) return;
     // The primary MainWidget spans the entire splitter. Use the PDF viewport
@@ -1074,21 +1076,13 @@ void MainWidget::position_latex_error() {
     latex_error_badge->setMaximumWidth(limit);
     latex_error_badge->setText(latex_error_badge->fontMetrics().elidedText(
         "se  |  " + latex_error_message, Qt::ElideRight, std::max(1, limit - 20)));
-    latex_error_badge->adjustSize();
-    QRect badge(QPoint(), latex_error_badge->size());
+    // The status text grows while awaiting a key. Keep the error on the
+    // same baseline and let transient overlays paint over it.
+    QRect badge(0, 0, std::min(limit, latex_error_badge->sizeHint().width()),
+                status_label_left->sizeHint().height() + 8);
     badge.moveCenter(area.center());
-    badge.moveBottom(area.bottom() - 10);
-
-    // Keep the same horizontal center when bottom tabs or status overlap.
-    auto avoid = [&](QWidget* overlay) {
-        if (!overlay || !overlay->isVisible()) return;
-        const QRect bounds(mapFromGlobal(overlay->mapToGlobal(QPoint())), overlay->size());
-        if (badge.intersects(bounds)) badge.moveBottom(bounds.top() - 7);
-    };
-    avoid(tab_owner()->floating_tabs_);
-    avoid(status_label);
-    avoid(pane_focus_indicator_);
-    latex_error_badge->move(badge.left(), std::max(area.top(), badge.top()));
+    badge.moveBottom(area.bottom() - badge_inset);
+    latex_error_badge->setGeometry(badge);
 }
 
 void MainWidget::goto_latex_error() {
@@ -2327,7 +2321,7 @@ void MainWidget::update_status_geometry() {
     const int h = status_label_left->sizeHint().height()+8;
     const auto alignment = status_badge_alignment();
     QRect badge(alignment.testFlag(Qt::AlignLeft) ? area.left()+8+focus_width : area.right()-w-7-focus_width,
-        alignment.testFlag(Qt::AlignTop) ? area.top()+8 : area.bottom()-h-7,w,h);
+        alignment.testFlag(Qt::AlignTop) ? area.top()+badge_inset : area.bottom()-h+1-badge_inset,w,h);
     auto tabs = tab_owner()->floating_tabs_;
     if (tabs && tabs->isVisible()) {
         const QRect tab_area(mapFromGlobal(tabs->mapToGlobal(QPoint())),tabs->size());
