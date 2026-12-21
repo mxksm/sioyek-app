@@ -8,6 +8,7 @@
 #include <QGraphicsEffect>
 #include <QTabBar>
 #include <stdexcept>
+extern std::wstring STATUS_BADGE_POSITION;
 extern bool COMPACT_STATUS_BAR;
 extern bool STATUS_BAR_SHOW_CHAPTER;
 extern int STATUS_BADGE_VISIBILITY, TAB_BAR_VISIBILITY, NAVIGATION_UI_FADE_DURATION;
@@ -87,6 +88,28 @@ static void check_status(MainWidget* pane){
     auto text=QString::fromStdWString(pane->get_status_string(false));
     check(!text.contains('[') && !text.contains("h:a") && text.contains(" / "),"plain page count without permanent highlight clutter");
 }
+static void check_badge_hints(MainWidget* owner){
+    auto pane = owner->active_pane();
+    auto marker = pane->pane_focus_indicator_;
+    check(marker && marker->isVisible(), "split focus badge visible");
+    check_shadow(marker);
+    check_shadow(pane->status_label);
+    auto saved = STATUS_BADGE_POSITION;
+    std::unordered_map<std::string,std::vector<std::string>> hints{{"open_prev_doc", {"f"}}};
+    for (auto position : {L"bottom_left", L"bottom_right"}) {
+        STATUS_BADGE_POSITION = position;
+        owner->update_split_focus();
+        pane->show_command_hints(hints);
+        auto panel = pane->command_hints_label->geometry();
+        check(STATUS_BADGE_POSITION == L"bottom_left" ? panel.left() == marker->geometry().left()
+              : panel.right() == marker->geometry().right(), "hints align with outer split badge edge");
+        if (qEnvironmentVariableIsSet("SIOYEK_BADGE_SCREENSHOT") && STATUS_BADGE_POSITION == L"bottom_left")
+            pane->grab(QRect(marker->x()-8, panel.y()-22, 360, panel.height()+68)).save(qEnvironmentVariable("SIOYEK_BADGE_SCREENSHOT"));
+        pane->hide_command_hints();
+    }
+    STATUS_BADGE_POSITION = saved;
+    owner->update_split_focus();
+}
 static void run(){try{
     STATUS_BADGE_VISIBILITY=TAB_BAR_VISIBILITY=1;NAVIGATION_UI_FADE_DURATION=0;
     auto owner=windows.front();owner->resize(1200,900);owner->activateWindow();QApplication::setActiveWindow(owner);owner->setFocus();settle();
@@ -109,6 +132,7 @@ static void run(){try{
     owner->toggle_split();settle();auto right=owner->split_pane_.data();check(right,"split exists");
     right->dv()->goto_page(2);right->validate_ui();check_status(owner);check_status(right);
     check(QString::fromStdWString(right->get_status_string(false)).startsWith("3 /"),"split panes have independent counters");
+    check_badge_hints(owner);
     test_menus(right);owner->pdf_splitter_->setSizes({400,600});settle();check_status(owner);check_status(right);
     owner->toggle_split(Qt::Vertical);settle();check_status(owner);check_status(right);
     owner->on_config_file_changed(nullptr);right->on_config_file_changed(nullptr);

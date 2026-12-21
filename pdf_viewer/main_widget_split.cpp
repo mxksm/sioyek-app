@@ -86,6 +86,7 @@ void MainWidget::update_split_focus() {
         }
         if (!pane->pane_focus_indicator_) {
             pane->pane_focus_indicator_ = new QLabel(pane);
+            add_panel_shadow(pane->pane_focus_indicator_);
             pane->pane_focus_indicator_->setAttribute(Qt::WA_TransparentForMouseEvents);
         }
         auto marker = static_cast<QLabel*>(pane->pane_focus_indicator_);
@@ -96,8 +97,8 @@ void MainWidget::update_split_focus() {
         marker->resize(marker->sizeHint().width(),pane->status_label_left->sizeHint().height()+8);
         const QRect area(pane->central_widget->mapTo(pane,QPoint()),pane->central_widget->size());
         const auto alignment = status_badge_alignment();
-        QRect bounds(alignment.testFlag(Qt::AlignLeft) ? area.left()+8 : area.right()-marker->width()-7,
-            alignment.testFlag(Qt::AlignTop) ? area.top()+8 : area.bottom()-marker->height()-7,
+        QRect bounds(alignment.testFlag(Qt::AlignLeft) ? area.left()+badge_inset : area.right()-marker->width()+1-badge_inset,
+            alignment.testFlag(Qt::AlignTop) ? area.top()+badge_inset : area.bottom()-marker->height()+1-badge_inset,
             marker->width(),marker->height());
         auto tabs = owner->floating_tabs_;
         if (tabs && tabs->isVisible()) {

@@ -548,7 +548,7 @@ protected:
     }
 };
 
-static void add_panel_shadow(QWidget* panel) {
+void MainWidget::add_panel_shadow(QWidget* panel) {
     if (panel && !panel->graphicsEffect())
         panel->setGraphicsEffect(new FloatingPanelEffect(panel));
 }
@@ -1105,8 +1105,6 @@ void MainWidget::update_latex_error() {
     latex_error_badge->show();
 }
 
-static constexpr int badge_inset = 8;
-
 void MainWidget::position_latex_error() {
     if (latex_error_message.isEmpty()) return;
     // The primary MainWidget spans the entire splitter. Use the PDF viewport
@@ -1239,6 +1237,7 @@ MainWidget::MainWidget(fz_context* mupdf_context,
     label_font.setStyleHint(QFont::TypeWriter);
 
     status_label = new QWidget(this);
+    add_panel_shadow(status_label);
     status_label->setObjectName("compactStatus");
     status_label->setAttribute(Qt::WA_StyledBackground);
     status_label->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -2355,7 +2354,7 @@ void MainWidget::update_status_geometry() {
     const QRect area(central_widget->mapTo(this,QPoint(0,0)),central_widget->size());
     const int focus_width = pane_focus_indicator_ && pane_focus_indicator_->isVisible()
         ? pane_focus_indicator_->width()+6 : 0;
-    const int available = std::max(1,area.width()-16-focus_width);
+    const int available = std::max(1,area.width()-2*badge_inset-focus_width);
     const int right = status_label_right->isHidden() ? 0 : status_label_right->sizeHint().width()+7;
     const int extra = 16 + right + (pen ? 14 : 0);
     const auto full = QString::fromStdWString(get_status_string(false));
@@ -2363,7 +2362,8 @@ void MainWidget::update_status_geometry() {
     const int w = std::min(available,status_label_left->sizeHint().width()+extra);
     const int h = status_label_left->sizeHint().height()+8;
     const auto alignment = status_badge_alignment();
-    QRect badge(alignment.testFlag(Qt::AlignLeft) ? area.left()+8+focus_width : area.right()-w-7-focus_width,
+    QRect badge(alignment.testFlag(Qt::AlignLeft) ? area.left()+badge_inset+focus_width
+        : area.right()-w+1-badge_inset-focus_width,
         alignment.testFlag(Qt::AlignTop) ? area.top()+badge_inset : area.bottom()-h+1-badge_inset,w,h);
     auto tabs = tab_owner()->floating_tabs_;
     if (tabs && tabs->isVisible()) {
@@ -2930,7 +2930,7 @@ void MainWidget::update_command_hints_position() {
     else if (!show_heading && html.startsWith(heading)) command_hints_label->setText(html.mid(heading.size()));
 
     const QRect area(central_widget->mapTo(this, QPoint()), central_widget->size());
-    const int margin = 12;
+    const int margin = badge_inset;
     const int available_width = std::max(1, area.width() - margin * 2);
     command_hints_label->setMaximumWidth(available_width);
     command_hints_label->adjustSize();

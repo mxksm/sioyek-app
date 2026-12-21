@@ -470,6 +470,8 @@ public:
     int tabs_visibility_override_ = -1;
     int status_visibility_mode() const;
     int tabs_visibility_mode() const;
+    static constexpr int badge_inset = 8;
+    static void add_panel_shadow(QWidget* panel);
     static Qt::Alignment status_badge_alignment();
     void reveal_navigation_ui(bool tabs = false);
     QTimer* status_reveal_timer_ = nullptr;
