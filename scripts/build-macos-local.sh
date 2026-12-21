@@ -7,8 +7,9 @@ QT_VERSION=6.8.1
 mkdir -p "$CACHE_DIR"
 cd "$SOURCE_DIR"
 
+brew_prefix=$(brew --prefix)
 for dependency in freeglut mesa harfbuzz; do
-    if [ ! -d "$(brew --prefix)/opt/$dependency" ]; then
+    if [ ! -d "$brew_prefix/opt/$dependency" ]; then
         brew install --quiet "$dependency"
     fi
 done
@@ -37,8 +38,11 @@ fi
 
 # Qt 6.8.1 references AGL, which current Apple SDKs no longer provide.
 # This only repairs downloaded SDK metadata; application source stays unchanged.
-find "$QT_DIR" -type f \( -name '*.prl' -o -name '*.pri' -o -name '*.conf' -o -name '*.pc' \) \
-    -exec sed -Ei '' 's/-framework AGL//g' {} +
+if [ ! -f "$QT_DIR/.sioyek-agl-fixed" ]; then
+    find "$QT_DIR" -type f \( -name '*.prl' -o -name '*.pri' -o -name '*.conf' -o -name '*.pc' \) \
+        -exec sed -Ei '' 's/-framework AGL//g' {} +
+    touch "$QT_DIR/.sioyek-agl-fixed"
+fi
 
 export Qt6_DIR="$QT_DIR"
 export QT_PLUGIN_PATH="$QT_DIR/plugins"
@@ -47,8 +51,11 @@ export QML2_IMPORT_PATH="$QT_DIR/qml"
 export PATH="$QT_DIR/bin:$PATH"
 export MACOSX_DEPLOYMENT_TARGET=14
 export MAKE_PARALLEL="${MAKE_PARALLEL:-$(sysctl -n hw.ncpu)}"
-bash ./build_mac.sh
-codesign --verify --deep --strict build/sioyek.app
+export SIOYEK_STAGE_DIR
+SIOYEK_STAGE_DIR=$(mktemp -d "$CACHE_DIR/stage.XXXXXXXX")
+trap 'rm -rf "$SIOYEK_STAGE_DIR"' EXIT
+bash ./build_mac.sh --local
+codesign --verify --deep --strict "$SIOYEK_STAGE_DIR/sioyek.app"
 
 INSTALL_DIR=/Applications
 BIN_DIR=/opt/homebrew/bin
@@ -60,7 +67,7 @@ if [ -e "$INSTALL_DIR/sioyek.app" ]; then
     echo "Preserving previous app at $BACKUP"
     mv "$INSTALL_DIR/sioyek.app" "$BACKUP"
 fi
-ditto build/sioyek.app "$INSTALL_DIR/sioyek.app"
+ditto "$SIOYEK_STAGE_DIR/sioyek.app" "$INSTALL_DIR/sioyek.app"
 # Refresh cached bundle metadata, including the initial Dock activation policy.
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
     -f "$INSTALL_DIR/sioyek.app"
