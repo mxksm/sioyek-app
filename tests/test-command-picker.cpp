@@ -54,12 +54,12 @@ static void type(QString text) {
     for (auto ch : text) key(ch.toUpper().unicode(), QString(ch));
 }
 static void test_prompt(MainWidget* pane) {
-    pane->setFocus(); type("p");
+    pane->setFocus(); type("gp");
     check(pane->text_command_line_edit_container->isVisible() && !pane->text_command_line_edit->isReadOnly(),
-        "p opens page number prompt ready for immediate typing");
+        "gp opens page number prompt ready for immediate typing");
     type("2"); key(Qt::Key_Return);
     check(!pane->text_command_line_edit_container->isVisible() && pane->main_document_view->get_center_page_number()==1,
-        "p2 Enter jumps to page two in the invoking pane");
+        "gp2 Enter jumps to page two in the invoking pane");
     pane->advance_command(pane->command_manager->get_command_with_name(pane,"rename")); settle();
     auto prompt=dynamic_cast<FloatingTextPrompt*>(pane->text_command_line_edit_container);
     auto edit=pane->text_command_line_edit;
@@ -281,6 +281,9 @@ static void run() {
         edit->setText("toggle"); settle();
         picker->grab().save("/tmp/sioyek-command-picker.png");
         check(picker->get_view()->model()->rowCount()>1,"command filtering produces results");
+        edit->setText("toggle_shadows"); settle();
+        check(picker->get_view()->model()->index(0,0).data().toString()=="toggle_shadows",
+              "shadow toggle is searchable in the command picker");
         key(Qt::Key_Escape); check(owner->current_widget_stack.empty(),"Escape dismisses command picker");
         owner->toggle_split(); settle();
         auto right=owner->split_pane_.data(); check(right,"split pane exists");
