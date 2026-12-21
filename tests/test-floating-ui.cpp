@@ -5,6 +5,8 @@
 #include <QTemporaryDir>
 #include <QEventLoop>
 #include <QClipboard>
+#include <QGraphicsEffect>
+#include <QTabBar>
 #include <stdexcept>
 extern bool COMPACT_STATUS_BAR;
 extern bool STATUS_BAR_SHOW_CHAPTER;
@@ -27,9 +29,16 @@ static void key(int code,QString text={},Qt::KeyboardModifiers mods=Qt::NoModifi
     QKeyEvent event(QEvent::KeyPress,code,mods,text);QApplication::sendEvent(target,&event);settle();
 }
 static void type(QString text){for(auto c:text)key(c.toUpper().unicode(),QString(c));}
+static void check_shadow(QWidget* panel){
+    auto effect = panel->graphicsEffect();
+    QRectF rect(0, 0, 160, 40);
+    check(effect && effect->boundingRectFor(rect).contains(rect.adjusted(-1,-1,1,1)),
+          "shadow extends outside panel on all sides");
+}
 static void check_menu(MainWidget* pane){
     auto owner=pane->tab_owner();auto picker=dynamic_cast<FloatingListSelector*>(pane->current_widget_stack.back());
     check(picker,"legacy menu uses shared floating selector");
+    check_shadow(picker);
     check(picker->parentWidget()==owner && owner->rect().contains(picker->geometry()) &&
         (picker->geometry().center()-owner->rect().center()).manhattanLength()<=2,"menu centered over full window");
     check(picker->width()==std::min(1050,owner->width()-48),"menu uses full floating width");
@@ -71,7 +80,9 @@ static void check_status(MainWidget* pane){
     check(pane->status_label->isVisible(),"compact status visible");
     check(pane->status_label->width()<pane->central_widget->width()/2,"status only occupies text width");
     QRect area(pane->central_widget->mapTo(pane,QPoint()),pane->central_widget->size());
-    check(area.contains(pane->status_label->geometry()) && area.right()-pane->status_label->geometry().right()==8 &&
+    auto indicator = pane->pane_focus_indicator_;
+    int inset = 8 + (indicator && indicator->isVisible() ? indicator->width()+6 : 0);
+    check(area.contains(pane->status_label->geometry()) && area.right()-pane->status_label->geometry().right()==inset &&
         area.bottom()-pane->status_label->geometry().bottom()==8,"status sits in bottom-right of its own PDF pane");
     auto text=QString::fromStdWString(pane->get_status_string(false));
     check(!text.contains('[') && !text.contains("h:a") && text.contains(" / "),"plain page count without permanent highlight clutter");
@@ -79,6 +90,9 @@ static void check_status(MainWidget* pane){
 static void run(){try{
     STATUS_BADGE_VISIBILITY=TAB_BAR_VISIBILITY=1;NAVIGATION_UI_FADE_DURATION=0;
     auto owner=windows.front();owner->resize(1200,900);owner->activateWindow();QApplication::setActiveWindow(owner);owner->setFocus();settle();
+    check_shadow(owner->floating_tabs_);
+    check_shadow(owner->command_hints_label);
+    check_shadow(owner->text_command_line_edit_container);
     test_menus(owner);check_status(owner);
     owner->set_hand_drawing_mode(true);owner->set_freehand_thickness(5);owner->validate_ui();
     check(owner->status_label_right->text()=="Pen 5" && owner->status_ink_swatch_->isVisible(),"pen status shows width and ink swatch");

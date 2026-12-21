@@ -515,6 +515,44 @@ public:
 };
 
 
+// Qt allows one graphics effect per widget. Paint the shadow with the
+// existing tab fade, without blurring a full picker pixmap on each keystroke.
+class FloatingPanelEffect final : public QGraphicsOpacityEffect {
+    static constexpr int radius = 18;
+    static constexpr int offset = 4;
+public:
+    explicit FloatingPanelEffect(QWidget* panel) : QGraphicsOpacityEffect(panel) {
+        setOpacity(1);
+    }
+
+    QRectF boundingRectFor(const QRectF& rect) const override {
+        return rect.adjusted(-radius, offset-radius, radius, offset+radius);
+    }
+
+protected:
+    void draw(QPainter* painter) override {
+        if (opacity() <= 0) return;
+        const QRectF panel = sourceBoundingRect();
+        painter->save();
+        painter->setClipRegion(QRegion(boundingRectFor(panel).toAlignedRect())
+            .subtracted(QRegion(panel.toAlignedRect())), Qt::IntersectClip);
+        painter->setRenderHint(QPainter::Antialiasing);
+        painter->setPen(Qt::NoPen);
+        painter->setOpacity(painter->opacity() * opacity());
+        for (int i = radius; i > 0; --i) {
+            painter->setBrush(QColor(17, 21, 43, 1 + (radius-i)*8/radius));
+            painter->drawRoundedRect(panel.translated(0, offset).adjusted(-i, -i, i, i), i, i);
+        }
+        painter->restore();
+        QGraphicsOpacityEffect::draw(painter);
+    }
+};
+
+static void add_panel_shadow(QWidget* panel) {
+    if (panel && !panel->graphicsEffect())
+        panel->setGraphicsEffect(new FloatingPanelEffect(panel));
+}
+
 // A non-modal child overlay: keeping keyboard focus in the PDF/selector is
 // essential for receiving Control release and preserving split-pane focus.
 // Animate only the lightweight overlays, never the PDF's OpenGL surface.
@@ -528,10 +566,12 @@ void set_navigation_overlay_visible(QWidget* widget, bool visible) {
         widget->setVisible(visible);
         return;
     }
-    if (!effect) {
-        effect = new QGraphicsOpacityEffect(widget);
+    if (!widget->findChild<QPropertyAnimation*>("navigationReveal")) {
+        if (!effect) {
+            effect = new QGraphicsOpacityEffect(widget);
+            widget->setGraphicsEffect(effect);
+        }
         effect->setOpacity(widget->isVisible() ? 1.0 : 0.0);
-        widget->setGraphicsEffect(effect);
         auto animation = new QPropertyAnimation(effect, "opacity", widget);
         animation->setObjectName("navigationReveal");
         animation->setEasingCurve(QEasingCurve::OutCubic);
@@ -1259,12 +1299,14 @@ MainWidget::MainWidget(fz_context* mupdf_context,
     // automatically open the helper window in second monitor
 
     auto text_prompt = new FloatingTextPrompt(this);
+    add_panel_shadow(text_prompt);
     text_command_line_edit_container = text_prompt;
     text_command_line_edit_label = text_prompt->heading;
     text_command_line_edit = text_prompt->edit;
 #ifdef Q_OS_MACOS
     if (!split_owner_) {
         floating_tabs_ = new FloatingDocumentTabs(this);
+        add_panel_shadow(floating_tabs_);
         floating_tabs_->hide();
         connect(floating_tabs_, &QTabBar::currentChanged, this, [this](int index) {
             if (index >= 0) active_pane()->select_tab(index);
@@ -1272,6 +1314,7 @@ MainWidget::MainWidget(fz_context* mupdf_context,
     }
 #endif
     command_hints_label = new QLabel(this);
+    add_panel_shadow(command_hints_label);
     command_hints_label->setFont(label_font);
 
     command_hints_label->setStyleSheet(get_ui_stylesheet(true) + QString(" font-size: %1px; border: 0; border-radius: 0;").arg(STATUS_BAR_FONT_SIZE > 0 ? STATUS_BAR_FONT_SIZE : 12));
@@ -4575,6 +4618,7 @@ void MainWidget::set_current_widget(QWidget* new_widget) {
         widget->deleteLater();
     }
     current_widget_stack.clear();
+    if (!TOUCH_MODE) add_panel_shadow(new_widget);
     current_widget_stack.push_back(new_widget);
     
     if (!TOUCH_MODE) {
@@ -4601,6 +4645,7 @@ void MainWidget::push_current_widget(QWidget* new_widget) {
     if (current_widget_stack.size() > 0) {
         current_widget_stack.back()->hide();
     }
+    if (!TOUCH_MODE) add_panel_shadow(new_widget);
     current_widget_stack.push_back(new_widget);
 }
 
