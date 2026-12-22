@@ -144,8 +144,10 @@ bool WorkspaceSnapshot::needs_canvas() const {
     return std::any_of(panes.begin(), panes.end(), [](const PaneSnapshot& pane) { return pane.path == "@canvas"; });
 }
 bool same_reading_state(const WorkspaceSnapshot& a, const WorkspaceSnapshot& b) {
-    if (a.tabs != b.tabs || a.panes.size() != b.panes.size()) return false;
+    if (a.tabs != b.tabs || a.panes.size() != b.panes.size() || a.focus != b.focus ||
+        a.orientation != b.orientation || a.split_fraction != b.split_fraction) return false;
     for (size_t i = 0; i < a.panes.size(); ++i) {
+        if (a.panes[i].path != b.panes[i].path) return false;
         const auto first = a.panes[i].reading_views(), second = b.panes[i].reading_views();
         if (first.size() != second.size()) return false;
         for (auto it = first.cbegin(); it != first.cend(); ++it) {
@@ -164,9 +166,38 @@ void merge_reading_state(WorkspaceSnapshot& saved, const WorkspaceSnapshot& live
         int next = 0;
         for (auto& path : saved.tabs) if (order.contains(path)) path = order[next++];
     }
+    // Only resize when this window changed the split. A background window
+    // saving a scroll must not undo another window's layout.
+    if (live.panes.empty() || saved.panes.empty()) return;
+    const bool resized = !baseline || baseline->panes.size() != live.panes.size();
+    if (resized && live.panes.size() != saved.panes.size()) {
+        if (live.panes.size() == 1) {
+            saved.panes.resize(1);
+        } else {
+            // A temporary PDF cannot become part of a saved workspace.
+            // Seed the new pane with a valid fallback until a saved tab is selected.
+            PaneSnapshot second;
+            second.path = saved.panes.front().path;
+            second.view = saved.panes.front().view;
+            saved.panes.push_back(std::move(second));
+        }
+    }
+    if (saved.panes.size() == live.panes.size()) {
+        if (resized || live.focus != baseline->focus) saved.focus = live.focus;
+        const bool reoriented = resized || live.orientation != baseline->orientation;
+        if (reoriented) saved.orientation = live.orientation;
+        if (reoriented || live.split_fraction != baseline->split_fraction)
+            saved.split_fraction = live.split_fraction;
+    }
     for (size_t i = 0; i < saved.panes.size() && i < live.panes.size(); ++i) {
         auto& pane = saved.panes[i];
         auto views = pane.reading_views();
+        const auto& selected = live.panes[i];
+        if ((resized || selected.path != baseline->panes[i].path) &&
+            (saved.tabs.contains(selected.path) || selected.path == "@canvas") && valid_view(selected.view)) {
+            pane.path = selected.path;
+            if (!views.contains(pane.path)) views[pane.path] = selected.view;
+        }
         const auto current = live.panes[i].reading_views();
         const auto old = baseline && i < baseline->panes.size() ? baseline->panes[i].reading_views() : QMap<QString, OpenedBookState>();
         for (auto it = current.cbegin(); it != current.cend(); ++it) {

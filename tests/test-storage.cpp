@@ -105,11 +105,24 @@ static void test_merge() {
     assert(saved.panes[0].view.offset_y == 800 && saved.panes[1].view.zoom_level == 3);
     assert(saved.panes[0].tab_views["/c.pdf"].offset_y == 999);
     assert(!saved.panes[0].tab_views.contains("/temporary.pdf"));
-    assert(saved.focus == baseline.focus && saved.recent_tabs == baseline.recent_tabs && saved.split_fraction == baseline.split_fraction);
+    assert(saved.focus == live.focus && saved.recent_tabs == baseline.recent_tabs && saved.split_fraction == live.split_fraction);
     assert(saved.panes[0].navigation_history == baseline.panes[0].navigation_history);
     const auto before = saved.to_json(); merge_reading_state(saved, live, live); assert(saved.to_json() == before);
-    auto only_recent = baseline; only_recent.recent_tabs.clear(); only_recent.focus = 0;
+    auto only_recent = baseline; only_recent.recent_tabs.clear();
     assert(same_reading_state(only_recent, baseline));
+    auto focused = baseline; focused.focus = 0;
+    assert(!same_reading_state(focused, baseline));
+    auto selected = baseline;
+    selected.panes[0].path = "/c.pdf";
+    selected.panes[0].view = selected.panes[0].tab_views["/c.pdf"];
+    assert(!same_reading_state(selected, baseline));
+    merge_reading_state(saved, selected, baseline);
+    assert(saved.panes[0].path == "/c.pdf" && saved.panes[0].view.offset_y == 999);
+    assert(saved.focus == 0 && saved.split_fraction == .8);
+    auto temporary = selected;
+    temporary.panes[0].path = "/temporary.pdf";
+    merge_reading_state(saved, temporary, selected);
+    assert(saved.panes[0].path == "/c.pdf");
     only_recent.panes[0].view.offset_y += 1; assert(!same_reading_state(only_recent, baseline));
     std::cout << "PASS: three-way reading merge, temporary tabs, independent panes and concurrent edits\n";
 }

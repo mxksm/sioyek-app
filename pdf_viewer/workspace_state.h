@@ -44,7 +44,7 @@ struct WorkspaceSnapshot {
 };
 
 // Three-way merge: only changes made since this window's baseline are applied.
-// Membership, active PDFs, layout, MRU and saved stops require explicit saving.
+// Tab membership, MRU and saved stops still require explicit saving.
 void merge_reading_state(WorkspaceSnapshot& saved, const WorkspaceSnapshot& live,
     const std::optional<WorkspaceSnapshot>& baseline);
 bool same_reading_state(const WorkspaceSnapshot& a, const WorkspaceSnapshot& b);

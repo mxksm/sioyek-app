@@ -3,6 +3,7 @@
 #undef main
 #include "../pdf_viewer/workspace_store.h"
 #include <QTemporaryDir>
+#include <QSplitter>
 #include <QEventLoop>
 #include <cmath>
 #include <stdexcept>
@@ -93,7 +94,8 @@ static void run() {
         owner->select_tab(2); view(owner,2.1,2100);
         check(owner->load_workspace("Other",error), "switch without saving");
         check(owner->load_workspace("Reading",error), "return without losing reading progress");
-        owner->select_tab(2); expect(owner,2.1,2100);
+        check(owner->doc()->get_path()==b, "switch restores selected tab");
+        expect(owner,2.1,2100);
         owner->close_current_tab(); owner->open_document(d);
         check(owner->save_workspace("Reading",error), "explicit save updates membership");
         check(owner->load_workspace("Reading",error), "reload new membership");
@@ -103,9 +105,27 @@ static void run() {
         view(owner,1.2,1200); view(right,1.4,1400);
         check(owner->save_workspace("Split",error), "save independent split views");
         view(owner,2.2,2200); view(right,2.4,2400);
-        owner->focus_split_pane(0); owner->toggle_split(); settle();
-        check(owner->load_workspace("Split",error), "restore split after temporarily closing it"); settle();
+        check(owner->load_workspace("Split",error), "restore independent views"); settle();
         expect(owner,2.2,2200); expect(owner->split_pane_,2.4,2400);
+        owner->focus_split_pane(0); owner->toggle_split(); settle();
+        check(owner->load_workspace("Split",error) && !owner->split_pane_, "collapse autosaved");
+        owner->toggle_split(); settle();
+        owner->split_pane_->open_document(c);
+        owner->focus_split_pane(0); settle();
+        check(owner->load_workspace("Split",error) && owner->split_pane_, "opening split autosaved"); settle();
+        check(owner->doc()->get_path()==a && owner->split_pane_->doc()->get_path()==c, "split selections restored");
+        owner->swap_split_panes(); settle();
+        owner->toggle_split(Qt::Vertical); settle();
+        owner->pdf_splitter_->setSizes({300,600});
+        owner->focus_split_pane(1); settle(1250);
+        check(owner->load_workspace("Split",error), "reload swapped layout"); settle();
+        check(owner->doc()->get_path()==c && owner->split_pane_->doc()->get_path()==a, "swap autosaved");
+        check(owner->active_pane()==owner->split_pane_ && owner->pdf_splitter_->orientation()==Qt::Vertical,
+              "stacked split and focus restored");
+        check(std::abs(owner->workspace_snapshot().split_fraction-1.0/3)<.03, "divider restored");
+        owner->focus_split_pane(1); owner->toggle_split(Qt::Vertical); settle();
+        check(owner->load_workspace("Split",error) && !owner->split_pane_ && owner->doc()->get_path()==a,
+              "collapse keeps focused PDF");
         view(owner,2.5,2500); owner->close();
         QJsonObject closed; check(read_workspace_store(closed,error), "read workspace after close");
         auto fresh = new MainWidget(owner); windows.push_back(fresh);

@@ -145,6 +145,9 @@ static void run() {
           check(owner->custom_status_message.empty(),"register prompt clears when answered");
           lasso.handle_key(&quote);lasso.clear();check(owner->custom_status_message.empty(),"leaving lasso clears register prompt");
         }
+        // Exercise raw snapshot restoration in an unnamed session so its
+        // temporary layouts do not autosave over the named fixture.
+        owner->workspace_name_.clear();
         const auto original = owner->capture_workspace();
         const auto inactive_b = owner->window_tabs.state(b).value();
         check(original["tabs"].toArray().size()==2 && original["panes"].toArray().size()==2 && original["focus"].toInt()==1,
@@ -202,8 +205,10 @@ static void run() {
         check(owner->load_workspace("Topology / α",error), "repeat workspace switch"); settle();
         owner->focus_split_pane(0); owner->select_tab(1); expect_view(owner,inactive_b.zoom_level,inactive_b.offset_x,inactive_b.offset_y);
         owner->select_tab(0); expect_view(owner,1.5,10,1200);
+        owner->workspace_name_.clear();
         owner->focus_split_pane(1); owner->split_pane_->select_tab(0); set_view(owner->split_pane_,2.0,40,2500);
         check(owner->save_workspace("Same PDF",error), "save independent views of one PDF");
+        owner->workspace_name_.clear();
         owner->open_blank_canvas();
         check(owner->load_workspace("Same PDF",error), "restore two views of the same PDF"); settle();
         check(owner->doc()==owner->split_pane_->doc(), "shared document object preserved");
@@ -234,6 +239,7 @@ static void run() {
         check(QFile::rename(QString::fromStdWString(b)+".away",QString::fromStdWString(b)), "restore fixture PDF");
         check(owner->load_workspace("Topology / α",error),"previously missing PDF returns when available");settle();
         check(owner->window_tabs.index(b)>=0,"saved workspace retains unavailable path");
+        owner->workspace_name_.clear();
         auto missing_all=original;
         auto missing_tabs=missing_all["tabs"].toArray();
         for(int i=0;i<missing_tabs.size();++i) missing_tabs[i]=missing_tabs[i].toString()+".missing";
