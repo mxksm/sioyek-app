@@ -57,6 +57,14 @@ static void run(){try{
     right->dv()->goto_page(2);right->validate_ui();settle(150);
     check(right->status_label->isVisible(),"split pane reveals its own badge");
     settle(600);check(!right->status_label->isVisible(),"split badge expires");
+    right->toggle_statusbar();settle(600);
+    check(w->status_label->isVisible() && right->status_label->isVisible(),"right sb pins both badges");
+    w->toggle_statusbar();settle(150);
+    check(!w->status_label->isVisible() && !right->status_label->isVisible(),"left sb hides both badges");
+    right->toggle_statusbar();settle(600);
+    check(w->status_visibility_mode()==2 && right->status_visibility_mode()==2,"both return to automatic");
+    right->reveal_navigation_ui();right->validate_ui();settle(150);
+    check(!w->status_label->isVisible() && right->status_label->isVisible(),"automatic reveals remain independent");
     w->reveal_navigation_ui(true);right->reveal_navigation_ui();
     w->validate_ui();right->validate_ui();w->refresh_titlebar();settle(100);
     w->grab().save("/tmp/sioyek-auto-navigation.png");

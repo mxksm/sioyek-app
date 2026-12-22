@@ -5825,10 +5825,15 @@ void MainWidget::reveal_navigation_ui(bool tabs) {
 
 void MainWidget::toggle_statusbar() {
     // Visible -> hidden -> automatic -> visible.
-    status_visibility_override_ = (status_visibility_mode() + 2) % 3;
-    should_show_status_label_ = status_visibility_mode() != 0;
-    reveal_navigation_ui();
-    validate_ui();
+    auto owner = tab_owner();
+    const int mode = (owner->status_visibility_mode() + 2) % 3;
+    for (auto pane : {owner, owner->split_pane_.data()}) {
+        if (!pane) continue;
+        pane->status_visibility_override_ = mode;
+        pane->should_show_status_label_ = mode != 0;
+        pane->reveal_navigation_ui();
+        pane->validate_ui();
+    }
 }
 
 void MainWidget::refresh_titlebar() {
