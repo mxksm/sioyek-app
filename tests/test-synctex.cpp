@@ -51,6 +51,12 @@ static void run() {
         recorder.close();
         check(QFileInfo(latex_main_source(build.filePath("renamed.pdf"))).canonicalFilePath() == main_file,
             "recorder identifies root input despite a different output name");
+        const auto alias = QFileInfo(source).dir().filePath("Topology notes.pdf");
+        check(QFile::link(pdf_path, alias), "create renamed PDF symlink outside build directory");
+        owner->open_document(alias.toStdWString()); settle();
+        check(owner->doc()->get_path() == alias.toStdWString(), "preserve symlink name in the reader");
+        check(QFileInfo(latex_main_source(alias)).canonicalFilePath() == main_file,
+              "renamed link finds the real project source");
         auto math_page = owner->doc()->get_stext_with_page_number(owner->doc()->num_pages() - 1);
         auto visual_lines = get_source_line_rects(math_page);
         qInfo("Math fixture has %zu visual lines", visual_lines.size());
@@ -71,12 +77,14 @@ static void run() {
         owner->set_inverse_search_command(command.toStdWString());
         owner->resize(1000, 800);
         int count = 0;
+        int launches = 0;
         bool tested_multi_letter = false;
         for (auto orientation : {Qt::Horizontal, Qt::Vertical}) {
             owner->toggle_split(orientation); settle();
             owner->pdf_splitter_->setSizes({420, 580}); settle();
             for (auto pane : {owner, owner->split_pane_.data()}) {
-                pane->do_synctex_forward_search(Path(pdf), Path(source.toStdWString()), 4, 0);
+                pane->do_synctex_forward_search(Path(alias.toStdWString()), Path(source.toStdWString()), 4, 0);
+                check(pane->doc()->get_path() == alias.toStdWString(), "forward search keeps alias");
                 pane->dv()->set_zoom_level(0.35f, true);
                 pane->dv()->set_offset_x(0);
                 pane->dv()->set_offset_y(pane->doc()->document_to_absolute_y(location.page, location.y));
@@ -126,6 +134,16 @@ static void run() {
                 settle(450);
                 check(!pane->latex_error_badge->isVisible(), "successful build clears badge");
                 key(Qt::Key_S); key(Qt::Key_O);
+                // The CLI runs detached. Wait for its captured arguments before
+                // sending more keys or tearing down the temporary bundle.
+                ++launches;
+                bool launched = false;
+                for (int i = 0; i < 40 && !launched; ++i) {
+                    settle();
+                    QFile captured(qEnvironmentVariable("SIOYEK_TEST_TABS"));
+                    launched = captured.open(QIODevice::ReadOnly) && captured.readAll().count('\n') == launches;
+                }
+                check(launched, "so launches the editor for a renamed PDF link");
                 check(!pane->pending_command_instance, "so opens the project without a line prompt");
                 key(Qt::Key_S); key(Qt::Key_D);
                 check(pane->pending_command_instance && pane->pending_command_instance->get_name() == "synctex_select_line",

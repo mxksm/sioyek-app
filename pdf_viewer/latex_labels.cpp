@@ -14,6 +14,15 @@
 #include "synctex/synctex_parser.h"
 #endif
 
+// Resolve the compiler output only for LaTeX lookups. The reader keeps
+// the opened path for the tab name, history and workspace.
+QString latex_pdf_path(const QString& path) {
+    const QFileInfo file(path);
+    if (!file.isSymLink()) return path;
+    const auto target = file.canonicalFilePath();
+    return target.isEmpty() ? path : target;
+}
+
 QString resolve_synctex_source(const QString& pdf, const QString& source) {
     // A build directory can sit below the root used for relative TeX inputs.
     QDir dir = QFileInfo(pdf).absoluteDir();
@@ -24,7 +33,8 @@ QString resolve_synctex_source(const QString& pdf, const QString& source) {
     return {};
 }
 
-QString latex_main_source(const QString& pdf) {
+QString latex_main_source(const QString& opened) {
+    const auto pdf = latex_pdf_path(opened);
     const QFileInfo output(pdf);
     if (output.suffix().compare("pdf", Qt::CaseInsensitive)) return {};
     const auto base = output.absoluteDir().filePath(output.completeBaseName());
@@ -180,7 +190,7 @@ std::vector<LatexLabel> visible_latex_labels(DocumentView* view) {
     std::vector<LatexLabel> labels;
     auto doc = view->get_document();
     if (!doc) return labels;
-    const QFileInfo pdf(QString::fromStdWString(doc->get_path()));
+    const QFileInfo pdf(latex_pdf_path(QString::fromStdWString(doc->get_path())));
     if (pdf.suffix().compare("pdf", Qt::CaseInsensitive)) return labels;
     const auto refs = read_references(pdf);
     QMap<QString, DocumentPos> positions;
@@ -213,10 +223,11 @@ std::vector<LatexLabel> visible_latex_labels(DocumentView* view) {
     return labels;
 }
 
-QString selected_latex_source(const QString& pdf, const std::vector<DocumentRect>& lines,
+QString selected_latex_source(const QString& opened, const std::vector<DocumentRect>& lines,
                               const QString& selected, QString& error) {
     error = "No SyncTeX data. Compile with -synctex=1.";
 #ifndef SIOYEK_ANDROID
+    const auto pdf = latex_pdf_path(opened);
     const auto path = pdf.toUtf8();
     std::unique_ptr<std::remove_pointer_t<synctex_scanner_p>, decltype(&synctex_scanner_free)>
         scanner(synctex_scanner_new_with_output_file(path.constData(), nullptr, 1), synctex_scanner_free);

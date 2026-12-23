@@ -1079,7 +1079,7 @@ void MainWidget::update_text_selection(AbsoluteDocumentPos abs_mpos) {
 // Failed builds can leave the PDF untouched. Watch the log independently
 // and only read it when the active document or log metadata changes.
 void MainWidget::update_latex_error() {
-    const QString pdf = doc() ? QString::fromStdWString(doc()->get_path()) : QString();
+    const QString pdf = doc() ? latex_pdf_path(QString::fromStdWString(doc()->get_path())) : QString();
     const QString path = pdf.endsWith(".pdf", Qt::CaseInsensitive) ? pdf.chopped(4) + ".log" : QString();
     const QFileInfo info(path);
     const qint64 size = !path.isEmpty() && info.isFile() ? info.size() : -1;
@@ -2456,10 +2456,12 @@ void MainWidget::do_synctex_forward_search(const Path& pdf_file_path, const Path
 
     std::string latex_file_string = latex_file_path.get_path_utf8();
     std::string latex_file_with_redundant_dot_string = utf8_encode(latex_file_path_with_redundant_dot);
-    std::string pdf_file_string = pdf_file_path.get_path_utf8();
+    const auto output = latex_pdf_path(QString::fromStdWString(pdf_file_path.get_path()));
+    const auto pdf_file_string = output.toStdString();
 
     synctex_scanner_p scanner = synctex_scanner_new_with_output_file(pdf_file_string.c_str(), nullptr, 1);
 
+    if (!scanner) return;
     int stat = synctex_display_query(scanner, latex_file_string.c_str(), line, column, 0);
     int target_page = -1;
 
@@ -2488,7 +2490,7 @@ void MainWidget::do_synctex_forward_search(const Path& pdf_file_path, const Path
         if (target_page != -1) {
 
             if ((main_document_view->get_document() == nullptr) ||
-                (pdf_file_path.get_path() != main_document_view->get_document()->get_path())) {
+                (output != latex_pdf_path(QString::fromStdWString(main_document_view->get_document()->get_path())))) {
 
                 open_document(pdf_file_path);
 
@@ -6300,11 +6302,11 @@ std::wstring MainWidget::synctex_under_pos(WindowPos position) {
     auto [page, doc_x, doc_y] = main_document_view->window_to_document_pos(position);
     if (page < 0 || page >= doc()->num_pages() || doc_x < 0 || doc_y < 0 ||
         doc_x > doc()->get_page_width(page) || doc_y > doc()->get_page_height(page)) return L"";
-    const auto pdf_path = doc()->get_path();
-    const auto pdf_utf8 = utf8_encode(pdf_path);
+    const auto pdf_path = latex_pdf_path(QString::fromStdWString(doc()->get_path()));
+    const auto pdf_utf8 = pdf_path.toStdString();
     synctex_scanner_p scanner = synctex_scanner_new_with_output_file(pdf_utf8.c_str(), nullptr, 1);
     if (!scanner) {
-        const auto pdf = QFileInfo(QString::fromStdWString(pdf_path)).canonicalFilePath();
+        const auto pdf = QFileInfo(pdf_path).canonicalFilePath();
         const auto key = QCryptographicHash::hash(pdf.toUtf8(),QCryptographicHash::Sha256).toHex();
         const auto registration = QDir::homePath()+"/.cache/sioyek/typst/"+QString::fromLatin1(key)+".json";
         if (QFileInfo::exists(registration)) {
@@ -6365,7 +6367,7 @@ std::wstring MainWidget::synctex_under_pos(WindowPos position) {
             // WSL source paths need not exist on the Windows filesystem.
             if (!VIMTEX_WSL_FIX) {
 #endif
-            source = resolve_synctex_source(QString::fromStdWString(pdf_path), source);
+            source = resolve_synctex_source(pdf_path, source);
             if (source.isEmpty()) continue;
 #ifdef Q_OS_WIN
             source = QDir::toNativeSeparators(source);
