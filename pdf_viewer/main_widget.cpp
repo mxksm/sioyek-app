@@ -6351,11 +6351,13 @@ std::wstring MainWidget::synctex_under_pos(WindowPos position) {
     }
     std::unique_ptr<std::remove_pointer_t<synctex_scanner_p>, decltype(&synctex_scanner_free)>
         scanner_guard(scanner, synctex_scanner_free);
+#ifndef Q_OS_MACOS
     const auto& source_command = tab_owner()->inverse_search_command;
     if (source_command.empty()) {
         show_error_message(L"Open this PDF with :VimtexView, or configure inverse_search_command.");
         return L"";
     }
+#endif
     if (synctex_edit_query(scanner, page + 1, doc_x, doc_y) > 0) {
         while (auto node = synctex_scanner_next_result(scanner)) {
             const int line = synctex_node_line(node);

@@ -99,6 +99,16 @@ AP=PV,\qquad a_{ij}=0\ \mathrm{unless}\ g_i\leq g_j,\qquad h_i<h_j.
                         'with open(os.environ["SIOYEK_TEST_TABS"], "a") as f: '
                         'f.write(json.dumps(sys.argv[1:]) + "\\n")\n')
     terminal.chmod(0o755)
+    editor = project / 'nvim'
+    editor.write_text(r"""#!/usr/bin/env python3
+import json, os, re, sys
+match = re.fullmatch(r'call vimtex#view#inverse_search_cmd\((\d+), \$SIOYEK_ERROR_SOURCE, (\d+)\)', sys.argv[3])
+if not match:
+    sys.exit(1)
+with open(os.environ['SIOYEK_TEST_OUTPUT'], 'a') as stream:
+    print(json.dumps([os.environ['SIOYEK_ERROR_SOURCE'], *match.groups()]), file=stream)
+""")
+    editor.chmod(0o755)
     tabs = project / 'tabs.jsonl'
     env.update(PATH=str(project) + os.pathsep + env['PATH'], SIOYEK_TEST_TABS=str(tabs))
     env.update(SIOYEK_TEST_SOURCE=str(source), SIOYEK_TEST_CAPTURE=str(capture),

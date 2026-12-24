@@ -169,9 +169,12 @@ static void run() {
                 check(references.size() == 2 && references[0].key == "def:walk" && references[1].key == "fig:walk",
                     "show definition and figure labels in page order");
                 const auto tags = get_tags(lines.size() + references.size());
+                // An existing VimTeX tab may never have registered an inverse command.
+                owner->set_inverse_search_command(L"");
                 const auto label = tags[target];
                 for (char c : label) key(Qt::Key_A + c - 'a');
                 wait_for_call(++count);
+                owner->set_inverse_search_command(command.toStdWString());
                 check(!pane->pending_command_instance, "label selection finishes the command");
                 auto clipboard = QApplication::clipboard();
                 auto saved = new QMimeData;
