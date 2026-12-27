@@ -2130,7 +2130,7 @@ void MainWidget::handle_escape() {
 class PenColorWheel final : public QWidget {
     static constexpr char inks[] = "roygsnvm";
     static constexpr int count = sizeof(inks) - 1;
-    static constexpr int radius = 108;
+    static constexpr int radius = 64;
     QPoint origin = QCursor::pos();
     QColor colors[26];
     bool cursor_hidden = false;
@@ -2182,18 +2182,18 @@ public:
         painter.setWindow(-radius, -radius, 2*radius, 2*radius);
         painter.setPen(QPen(QColor(255,255,255,90), 1));
         painter.setBrush(QColor(24,26,34,235));
-        painter.drawEllipse(QPointF(), 106, 106);
+        painter.drawEllipse(QPointF(), radius - 2, radius - 2);
         for (int i = 0; i < count; ++i) {
             bool active = selected == inks[i];
             painter.setPen(QPen(active ? Qt::white : QColor(255,255,255,65), active ? 3 : 1));
             painter.setBrush(colors[inks[i]-'a']);
-            qreal r = active ? 19 : 16;
-            painter.drawEllipse(QPointF(0,-82), r, r);
+            qreal r = active ? 15 : 14;
+            painter.drawEllipse(QPointF(0, -44), r, r);
             painter.rotate(360.0 / count);
         }
         painter.setPen(QPen(Qt::white, 2));
         painter.setBrush(colors[std::clamp(selected-'a', 0, 25)]);
-        painter.drawEllipse(QPointF(), 34, 34);
+        painter.drawEllipse(QPointF(), 22, 22);
     }
 };
 
