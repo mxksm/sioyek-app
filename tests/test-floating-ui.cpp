@@ -30,6 +30,47 @@ static void key(int code,QString text={},Qt::KeyboardModifiers mods=Qt::NoModifi
     QKeyEvent event(QEvent::KeyPress,code,mods,text);QApplication::sendEvent(target,&event);settle();
 }
 static void type(QString text){for(auto c:text)key(c.toUpper().unicode(),QString(c));}
+static void check_pen_wheel(MainWidget* owner, MainWidget* pane) {
+    owner->focus_split_pane(pane != owner);
+    pane->set_hand_drawing_mode(true);
+    pane->current_freehand_type = 'r';
+    int strokes = pane->doc()->num_freehand_drawings();
+    auto command = [&](QEvent::Type type) {
+        QKeyEvent event(type, Qt::Key_Control, Qt::NoModifier);
+        QApplication::sendEvent(pane, &event);
+    };
+    auto move = [&](QPoint offset) {
+        QPoint pos = QCursor::pos() + offset;
+        QMouseEvent event(QEvent::MouseMove, pane->mapFromGlobal(pos), pos,
+                          Qt::NoButton, Qt::NoButton, Qt::ControlModifier);
+        QApplication::sendEvent(pane, &event);
+    };
+    command(QEvent::KeyPress);
+    check(!owner->pen_wheel_.isNull() && QApplication::overrideCursor() &&
+          QApplication::overrideCursor()->shape() == Qt::BlankCursor, "wheel hides pointer");
+    move({0,-60});
+    move({60,0});
+    check(pane->current_freehand_type == 'r', "preview waits for release");
+    command(QEvent::KeyRelease);
+    check(pane->current_freehand_type == 'l' && owner->pen_wheel_.isNull() &&
+          !QApplication::overrideCursor(), "right sector commits and restores cursor");
+    command(QEvent::KeyPress);
+    move({0,60});
+    move({1,1});
+    command(QEvent::KeyRelease);
+    check(pane->current_freehand_type == 'l', "dead zone restores initial ink");
+    for (auto [code, ink] : {std::pair{Qt::Key_B,'n'}, {Qt::Key_R,'r'}, {Qt::Key_G,'g'}}) {
+        command(QEvent::KeyPress);
+        move({0,60});
+        QKeyEvent shortcut(QEvent::KeyPress, code, Qt::ControlModifier, QString(QChar(code)).toLower());
+        QApplication::sendEvent(pane, &shortcut);
+        check(owner->pen_wheel_.isNull(), "shortcut dismisses wheel");
+        command(QEvent::KeyRelease);
+        check(pane->current_freehand_type == ink, "Cmd+B/R/G overrides wheel");
+    }
+    check(pane->doc()->num_freehand_drawings() == strokes, "preview never draws");
+    pane->set_hand_drawing_mode(false);
+}
 static void check_shadow(QWidget* panel){
     auto effect = panel->graphicsEffect();
     QRectF rect(0, 0, 160, 40);
@@ -140,11 +181,17 @@ static void run(){try{
     owner->opengl_widget->search_text(L"absent");settle();owner->validate_ui();
     check(QString::fromStdWString(owner->get_status_string(false)).contains("Match 0 / 0"),"search exposes compact match counter");
     owner->toggle_statusbar();owner->validate_ui();settle();check(!owner->status_label->isVisible(),"sb hides status even during search");
-    owner->opengl_widget->cancel_search();owner->toggle_statusbar();
+    owner->opengl_widget->cancel_search();
+    owner->toggle_statusbar(); // hidden -> automatic
+    owner->toggle_statusbar(); // automatic -> visible for the remaining geometry checks
     owner->toggle_split();settle();auto right=owner->split_pane_.data();check(right,"split exists");
     right->dv()->goto_page(2);right->validate_ui();check_status(owner);check_status(right);
     check(QString::fromStdWString(right->get_status_string(false)).startsWith("3 /"),"split panes have independent counters");
+    owner->toggle_statusbar(); // hidden
+    owner->toggle_statusbar(); // automatic shows the separate focus marker
+    owner->update_split_focus();
     check_badge_hints(owner);
+    owner->toggle_statusbar(); // visible
     test_menus(right);owner->pdf_splitter_->setSizes({400,600});settle();check_status(owner);check_status(right);
     owner->toggle_split(Qt::Vertical);settle();check_status(owner);check_status(right);
     owner->on_config_file_changed(nullptr);right->on_config_file_changed(nullptr);
@@ -152,6 +199,8 @@ static void run(){try{
     check(shadow_off(owner->floating_tabs_) && shadow_off(right->status_label) &&
           shadow_off(owner->command_hints_label), "toggle clears shadows across split panes");
     owner->grab().save("/tmp/sioyek-compact-status-window.png");
+    check_pen_wheel(owner, owner);
+    check_pen_wheel(owner, right);
     qInfo("PASS: floating list/table menus, Vim selection/deletion, compact status, zoom timeout, split geometry");result=0;QCoreApplication::exit(0);
 }catch(const std::exception& e){qCritical("FAIL: %s",e.what());QCoreApplication::exit(1);}}
 static void schedule(){QTimer::singleShot(1200,qApp,run);}Q_COREAPP_STARTUP_FUNCTION(schedule)

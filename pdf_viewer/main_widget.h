@@ -507,6 +507,10 @@ public:
     void position_latex_error();
     void goto_latex_error();
     bool jump_to_source(const QString& source, int line, int column);
+#ifdef Q_OS_MACOS
+    QPointer<class PenColorWheel> pen_wheel_;
+    bool filter_pen_wheel(QObject* object, QEvent* event);
+#endif
     QLabel* status_ink_swatch_ = nullptr;
     QTimer* status_zoom_timer_ = nullptr;
     QTimer* status_message_timer_ = nullptr;

@@ -2126,7 +2126,117 @@ void MainWidget::handle_escape() {
     setFocus();
 }
 
+#ifdef Q_OS_MACOS
+class PenColorWheel final : public QWidget {
+    static constexpr char inks[] = "rzoylgjtsbnvampe";
+    static constexpr int count = sizeof(inks) - 1;
+    static constexpr int radius = 108;
+    QPoint origin = QCursor::pos();
+    QColor colors[26];
+    char initial;
+public:
+    char selected;
+    PenColorWheel(QWidget* pane, PdfViewOpenGLWidget* view, char ink)
+        : QWidget(pane), initial(ink), selected(ink) {
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setFocusPolicy(Qt::NoFocus);
+        for (int i = 0; i < 26; ++i) {
+            float rgb[3];
+            view->get_color_for_current_mode(&HIGHLIGHT_COLORS[3*i], rgb);
+            colors[i] = QColor::fromRgbF(rgb[0], rgb[1], rgb[2]);
+        }
+        const int size = std::min({2*radius, pane->width(), pane->height()});
+        const QPoint pos = pane->mapFromGlobal(origin) - QPoint(size/2, size/2);
+        setGeometry(std::clamp(pos.x(), 0, pane->width()-size),
+                    std::clamp(pos.y(), 0, pane->height()-size), size, size);
+        QApplication::setOverrideCursor(Qt::BlankCursor);
+        show();
+        raise();
+    }
+    ~PenColorWheel() override { QApplication::restoreOverrideCursor(); }
+
+    void preview(QPointF position) {
+        // Relative to the original pointer even if the wheel was shifted inward at an edge.
+        QLineF direction(origin, position);
+        int sector = qRound((450 - direction.angle()) * count / 360) % count;
+        char next = direction.length() < 14 ? initial : inks[sector];
+        if (next != selected) {
+            selected = next;
+            update();
+        }
+    }
+    void paintEvent(QPaintEvent*) override {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setWindow(-radius, -radius, 2*radius, 2*radius);
+        painter.setPen(QPen(QColor(255,255,255,90), 1));
+        painter.setBrush(QColor(24,26,34,235));
+        painter.drawEllipse(QPointF(), 106, 106);
+        for (int i = 0; i < count; ++i) {
+            bool active = selected == inks[i];
+            painter.setPen(QPen(active ? Qt::white : QColor(255,255,255,65), active ? 3 : 1));
+            painter.setBrush(colors[inks[i]-'a']);
+            qreal r = active ? 15 : 12;
+            painter.drawEllipse(QPointF(0,-82), r, r);
+            painter.rotate(360.0 / count);
+        }
+        painter.setPen(QPen(Qt::white, 2));
+        painter.setBrush(colors[std::clamp(selected-'a', 0, 25)]);
+        painter.drawEllipse(QPointF(), 34, 34);
+    }
+};
+
+// The window owns the gesture so crossing the split cannot change the target pane.
+bool MainWidget::filter_pen_wheel(QObject* object, QEvent* event) {
+    if (!pen_wheel_) return false;
+    const auto type = event->type();
+    if (type == QEvent::MouseMove) {
+        pen_wheel_->preview(mouse_global_position(static_cast<QMouseEvent*>(event)));
+        return true;
+    }
+    if (type == QEvent::KeyRelease || type == QEvent::KeyPress || type == QEvent::ShortcutOverride) {
+        auto key = static_cast<QKeyEvent*>(event);
+        if (key->key() == Qt::Key_Control) {
+            if (type == QEvent::KeyRelease && !key->isAutoRepeat()) {
+                auto pane = active_pane();
+                if (pane == pen_wheel_->parentWidget()) {
+                    pane->current_freehand_type = pen_wheel_->selected;
+                    pane->update_drawing_cursor();
+                    pane->invalidate_ui();
+                }
+                delete pen_wheel_.data();
+            }
+            return false;
+        }
+        if (type == QEvent::KeyRelease) return false;
+        if (key->key() == Qt::Key_Escape) {
+            if (type == QEvent::KeyPress) delete pen_wheel_.data();
+            event->accept();
+            return true;
+        }
+    } else if (type != QEvent::MouseButtonPress && type != QEvent::Wheel &&
+               !(object == this && (type == QEvent::WindowDeactivate || type == QEvent::Hide))) {
+        return false;
+    }
+    // Give Cmd+R/G/B, Cmd+click and other shortcuts their normal handling.
+    delete pen_wheel_.data();
+    return false;
+}
+#endif
+
 void MainWidget::keyPressEvent(QKeyEvent* kevent) {
+#ifdef Q_OS_MACOS
+    // Qt reports the physical Command key as Control on macOS.
+    if (kevent->key() == Qt::Key_Control && !kevent->isAutoRepeat() &&
+        !(kevent->modifiers() & (Qt::AltModifier | Qt::ShiftModifier | Qt::MetaModifier)) &&
+        freehand_drawing_mode != DrawingMode::None && doc() && !is_drawing &&
+        !brush_eraser_enabled && !temporary_eraser_active && !laser_pointer_enabled &&
+        !lasso_enabled_ && !rect_select_mode && !typing_location && !pdf_text_cursor_ &&
+        !pending_command_instance && !is_menu_focused() && !QApplication::mouseButtons() &&
+        active_pane() == this && !tab_owner()->pen_wheel_) {
+        tab_owner()->pen_wheel_ = new PenColorWheel(this, opengl_widget, current_freehand_type);
+    }
+#endif
     if (TOUCH_MODE) {
         if (kevent->key() == Qt::Key_Back) {
             if (current_widget_stack.size() > 0) {
@@ -11746,6 +11856,9 @@ bool MainWidget::is_helper_visible() {
 
 
 bool MainWidget::eventFilter(QObject* object, QEvent* event) {
+#ifdef Q_OS_MACOS
+    if (pen_wheel_ && filter_pen_wheel(object, event)) return true;
+#endif
     // Capture this before Qt's Tab focus traversal, including when a selector or
     // the embedded right pane owns keyboard focus. Each top-level window has
     // its own MRU order and owns only events delivered inside that window.
