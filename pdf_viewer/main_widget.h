@@ -767,6 +767,7 @@ public:
     void toggle_brush_eraser();
     void stop_brush_eraser();
     void stop_temporary_eraser();
+    void set_ink_color(char color);
     void update_drawing_cursor();
     void erase_at_cursor(QPointF position);
     bool brush_eraser_enabled = false;

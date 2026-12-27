@@ -30,5 +30,6 @@ public:
     bool handle_key(QKeyEvent* event);
     bool cancel_drag();
     void paintEvent(QPaintEvent*) override;
+    void recolor(char color);
     bool has_selection() const { return !selected_.empty(); }
 };

@@ -3617,6 +3617,25 @@ bool Document::copy_ink(const std::vector<InkSelectionItem>& selection, std::vec
     return true;
 }
 
+bool Document::recolor_ink(std::vector<InkSelectionItem>& selection, char color) {
+    std::lock_guard<std::mutex> lock(drawings_mutex);
+    if (color < 'a' || color > 'z' || !valid_ink_selection(selection)) return false;
+
+    // Edit in place so overlapping strokes keep their stacking order.
+    InkEdit edit;
+    for (auto& item : selection) {
+        if (item.drawing.type == color) continue;
+        auto& page = page_freehand_drawings[item.page];
+        edit.before.try_emplace(item.page, page);
+        page[item.index].type = color;
+        item.drawing.type = color;
+    }
+    if (edit.before.empty()) return false;
+    for (const auto& entry : edit.before) edit.after[entry.first] = page_freehand_drawings[entry.first];
+    record_ink_edit(std::move(edit));
+    return true;
+}
+
 bool Document::replace_ink(const std::vector<InkSelectionItem>& selection,
                           const std::vector<FreehandDrawing>& replacement,
                           std::vector<InkSelectionItem>* updated) {

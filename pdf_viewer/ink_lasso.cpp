@@ -90,6 +90,11 @@ void InkLasso::changed() {
     }
     pane_->invalidate_render(); update();
 }
+void InkLasso::recolor(char color) {
+    if (drag_ == Drag::None && pane_->doc() && pane_->doc()->recolor_ink(selected_, color))
+        changed();
+}
+
 bool InkLasso::yank(bool cut, char reg) {
     if (!pane_->doc() || drag_!=Drag::None || (reg!='"' && (reg<'a' || reg>'z'))) return false;
     auto copied=std::make_shared<InkClipboard>();

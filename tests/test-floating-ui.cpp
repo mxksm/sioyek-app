@@ -2,6 +2,7 @@
 #include "../pdf_viewer/main.cpp"
 #undef main
 #include "../pdf_viewer/blank_canvas.h"
+#include "../pdf_viewer/ink_lasso.h"
 #include <QTemporaryDir>
 #include <QEventLoop>
 #include <QClipboard>
@@ -45,31 +46,83 @@ static void check_pen_wheel(MainWidget* owner, MainWidget* pane) {
                           Qt::NoButton, Qt::NoButton, Qt::ControlModifier);
         QApplication::sendEvent(pane, &event);
     };
+    // Wake the app's independent idle cursor timer before testing wheel visibility.
+    move({0,0});
     command(QEvent::KeyPress);
+    check(!QApplication::overrideCursor(), "Command initially leaves the pointer visible");
+    settle(320);
     check(!owner->pen_wheel_.isNull() && QApplication::overrideCursor() &&
           QApplication::overrideCursor()->shape() == Qt::BlankCursor, "wheel hides pointer");
     move({0,-60});
     move({60,0});
     check(pane->current_freehand_type == 'r', "preview waits for release");
     command(QEvent::KeyRelease);
-    check(pane->current_freehand_type == 'l' && owner->pen_wheel_.isNull() &&
+    check(pane->current_freehand_type == 'y' && owner->pen_wheel_.isNull() &&
           !QApplication::overrideCursor(), "right sector commits and restores cursor");
     command(QEvent::KeyPress);
     move({0,60});
     move({1,1});
     command(QEvent::KeyRelease);
-    check(pane->current_freehand_type == 'l', "dead zone restores initial ink");
+    check(pane->current_freehand_type == 'y', "dead zone restores initial ink");
     for (auto [code, ink] : {std::pair{Qt::Key_B,'n'}, {Qt::Key_R,'r'}, {Qt::Key_G,'g'}}) {
         command(QEvent::KeyPress);
         move({0,60});
+        check(!QApplication::overrideCursor(), "quick shortcut skips wheel even with movement");
         QKeyEvent shortcut(QEvent::KeyPress, code, Qt::ControlModifier, QString(QChar(code)).toLower());
         QApplication::sendEvent(pane, &shortcut);
         check(owner->pen_wheel_.isNull(), "shortcut dismisses wheel");
         command(QEvent::KeyRelease);
         check(pane->current_freehand_type == ink, "Cmd+B/R/G overrides wheel");
     }
+    settle(320);
+    check(!QApplication::overrideCursor(), "cancelled wheel cannot appear later");
     check(pane->doc()->num_freehand_drawings() == strokes, "preview never draws");
     pane->set_hand_drawing_mode(false);
+
+    auto doc = pane->doc();
+    doc->delete_all_drawings();
+    FreehandDrawing stroke;
+    stroke.creattion_time = QDateTime::currentDateTime();
+    for (auto [x, color] : {std::pair{10.f,'r'}, {150.f,'v'}, {50.f,'n'}}) {
+        stroke.type = color;
+        stroke.points = {{{x,100},5},{{x,120},5}};
+        doc->add_freehand_drawing(stroke);
+    }
+    pane->toggle_ink_lasso();
+    auto lasso = pane->ink_lasso_;
+    lasso->press({0,80}); lasso->move({90,80}); lasso->move({90,140});
+    lasso->move({0,140}); lasso->release({0,80});
+    auto colors = [&]() {
+        std::string result;
+        for (const auto& drawing : doc->get_page_drawings(0)) result += drawing.type;
+        return result;
+    };
+    check(lasso->has_selection() && colors() == "rvn", "mixed selection with unrelated middle stroke");
+    command(QEvent::KeyPress);
+    move({60,0}); move({0,0});
+    command(QEvent::KeyRelease);
+    check(colors() == "rvn", "cancel keeps mixed selection intact");
+    command(QEvent::KeyPress);
+    settle(320);
+    move({60,0});
+    check(colors() == "rvn", "wheel preview leaves selected strokes unchanged");
+    command(QEvent::KeyRelease);
+    check(colors() == "yvy" && pane->current_freehand_type == 'g', "wheel only recolors selected strokes");
+    command(QEvent::KeyPress);
+    QKeyEvent blue(QEvent::KeyPress, Qt::Key_B, Qt::ControlModifier, "b");
+    QApplication::sendEvent(pane, &blue);
+    command(QEvent::KeyRelease);
+    check(colors() == "nvn" && lasso->has_selection() && pane->current_freehand_type == 'g',
+          "shortcut reuses selection and preserves pen");
+    pane->stop_ink_lasso();
+    doc->undo_freehand_drawing();
+    check(colors() == "yvy", "one undo per recolor");
+    doc->undo_freehand_drawing();
+    check(colors() == "rvn", "undo restores individual colors");
+    doc->redo_freehand_drawing();
+    check(colors() == "yvy", "redo restores group color");
+    doc->delete_all_drawings();
+    doc->persist_drawings();
 }
 static void check_shadow(QWidget* panel){
     auto effect = panel->graphicsEffect();

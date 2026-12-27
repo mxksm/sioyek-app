@@ -440,6 +440,7 @@ public:
     void get_page_freehand_drawings_with_indices(int page, const std::vector<SelectedObjectIndex>& indices, std::vector<FreehandDrawing>& freehand_drawings, std::vector<PixmapDrawing>& pixmap_drawings);
     std::vector<InkSelectionItem> select_ink(const QPolygonF& polygon, const bool* mask);
     bool copy_ink(const std::vector<InkSelectionItem>& selection, std::vector<FreehandDrawing>* copied);
+    bool recolor_ink(std::vector<InkSelectionItem>& selection, char color);
     bool replace_ink(const std::vector<InkSelectionItem>& selection, const std::vector<FreehandDrawing>& replacement, std::vector<InkSelectionItem>* updated = nullptr);
     bool transform_ink(const std::vector<InkSelectionItem>& selection, const QTransform& transform, std::vector<InkSelectionItem>* updated = nullptr);
     void undo_freehand_drawing();

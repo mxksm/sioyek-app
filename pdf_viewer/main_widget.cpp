@@ -2128,13 +2128,15 @@ void MainWidget::handle_escape() {
 
 #ifdef Q_OS_MACOS
 class PenColorWheel final : public QWidget {
-    static constexpr char inks[] = "rzoylgjtsbnvampe";
+    static constexpr char inks[] = "roygsnvm";
     static constexpr int count = sizeof(inks) - 1;
     static constexpr int radius = 108;
     QPoint origin = QCursor::pos();
     QColor colors[26];
+    bool cursor_hidden = false;
     char initial;
 public:
+    bool picked = false;
     char selected;
     PenColorWheel(QWidget* pane, PdfViewOpenGLWidget* view, char ink)
         : QWidget(pane), initial(ink), selected(ink) {
@@ -2149,17 +2151,26 @@ public:
         const QPoint pos = pane->mapFromGlobal(origin) - QPoint(size/2, size/2);
         setGeometry(std::clamp(pos.x(), 0, pane->width()-size),
                     std::clamp(pos.y(), 0, pane->height()-size), size, size);
-        QApplication::setOverrideCursor(Qt::BlankCursor);
-        show();
-        raise();
+        // Track motion immediately, but let quick Command shortcuts finish unseen.
+        // Destroying the wheel cancels this callback, including on shortcut override.
+        hide();
+        QTimer::singleShot(250, Qt::PreciseTimer, this, [this] {
+            QApplication::setOverrideCursor(Qt::BlankCursor);
+            cursor_hidden = true;
+            show();
+            raise();
+        });
     }
-    ~PenColorWheel() override { QApplication::restoreOverrideCursor(); }
+    ~PenColorWheel() override {
+        if (cursor_hidden) QApplication::restoreOverrideCursor();
+    }
 
     void preview(QPointF position) {
         // Relative to the original pointer even if the wheel was shifted inward at an edge.
         QLineF direction(origin, position);
         int sector = qRound((450 - direction.angle()) * count / 360) % count;
-        char next = direction.length() < 14 ? initial : inks[sector];
+        picked = direction.length() >= 14;
+        char next = picked ? inks[sector] : initial;
         if (next != selected) {
             selected = next;
             update();
@@ -2176,7 +2187,7 @@ public:
             bool active = selected == inks[i];
             painter.setPen(QPen(active ? Qt::white : QColor(255,255,255,65), active ? 3 : 1));
             painter.setBrush(colors[inks[i]-'a']);
-            qreal r = active ? 15 : 12;
+            qreal r = active ? 19 : 16;
             painter.drawEllipse(QPointF(0,-82), r, r);
             painter.rotate(360.0 / count);
         }
@@ -2199,11 +2210,8 @@ bool MainWidget::filter_pen_wheel(QObject* object, QEvent* event) {
         if (key->key() == Qt::Key_Control) {
             if (type == QEvent::KeyRelease && !key->isAutoRepeat()) {
                 auto pane = active_pane();
-                if (pane == pen_wheel_->parentWidget()) {
-                    pane->current_freehand_type = pen_wheel_->selected;
-                    pane->update_drawing_cursor();
-                    pane->invalidate_ui();
-                }
+                if (pane == pen_wheel_->parentWidget() && pen_wheel_->picked)
+                    pane->set_ink_color(pen_wheel_->selected);
                 delete pen_wheel_.data();
             }
             return false;
@@ -2229,9 +2237,9 @@ void MainWidget::keyPressEvent(QKeyEvent* kevent) {
     // Qt reports the physical Command key as Control on macOS.
     if (kevent->key() == Qt::Key_Control && !kevent->isAutoRepeat() &&
         !(kevent->modifiers() & (Qt::AltModifier | Qt::ShiftModifier | Qt::MetaModifier)) &&
-        freehand_drawing_mode != DrawingMode::None && doc() && !is_drawing &&
-        !brush_eraser_enabled && !temporary_eraser_active && !laser_pointer_enabled &&
-        !lasso_enabled_ && !rect_select_mode && !typing_location && !pdf_text_cursor_ &&
+        (lasso_enabled_ ? ink_lasso_ && ink_lasso_->has_selection() : freehand_drawing_mode != DrawingMode::None) &&
+        doc() && !is_drawing && !brush_eraser_enabled && !temporary_eraser_active && !laser_pointer_enabled &&
+        !rect_select_mode && !typing_location && !pdf_text_cursor_ &&
         !pending_command_instance && !is_menu_focused() && !QApplication::mouseButtons() &&
         active_pane() == this && !tab_owner()->pen_wheel_) {
         tab_owner()->pen_wheel_ = new PenColorWheel(this, opengl_widget, current_freehand_type);
@@ -9700,6 +9708,16 @@ bool MainWidget::is_network_manager_running(bool* is_downloading) {
         }
     }
     return false;
+}
+
+void MainWidget::set_ink_color(char color) {
+    if (lasso_enabled_ && ink_lasso_ && ink_lasso_->has_selection()) {
+        ink_lasso_->recolor(color);
+        return;
+    }
+    current_freehand_type = color;
+    update_drawing_cursor();
+    invalidate_ui();
 }
 
 void MainWidget::update_drawing_cursor() {

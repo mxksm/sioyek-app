@@ -6221,8 +6221,7 @@ public:
     static inline const std::string hname = "Set the freehand drawing color type";
     SetFreehandType(MainWidget* w) : SymbolCommand(cname, w) {};
     void perform() {
-        widget->current_freehand_type = symbol;
-        widget->update_drawing_cursor();
+        widget->set_ink_color(symbol);
     }
 
     bool requires_document() { return false; }
