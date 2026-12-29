@@ -12,6 +12,8 @@
 #include <qjsonobject.h>
 #include <qdatetime.h>
 #include <qpixmap.h>
+#include <QImage>
+#include <memory>
 
 #include "coordinates.h"
 
@@ -182,11 +184,19 @@ struct DocumentCharacter {
     fz_stext_char* stext_char;
 };
 
+// Images share the drawing history and lasso transforms. Two opposite corners
+// define placement. Keep the encoded PNG so saving strokes never recompresses it.
+struct PastedImage {
+    QImage pixels;
+    QString png;
+};
+
 struct FreehandDrawing {
     std::vector<FreehandDrawingPoint> points;
     char type;
     float alpha = 1;
     QDateTime creattion_time;
+    std::shared_ptr<const PastedImage> image;
     AbsoluteRect bbox();
 };
 

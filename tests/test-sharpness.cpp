@@ -13,9 +13,9 @@ static int result=1;
 static void check(bool ok,const char* message){if(!ok)throw std::runtime_error(message);}
 static void settle(int ms=40){QEventLoop loop;QTimer::singleShot(ms,&loop,&QEventLoop::quit);loop.exec();}
 static void bind(GLuint texture){QOpenGLContext::currentContext()->functions()->glBindTexture(GL_TEXTURE_2D,texture);}
-static GLuint request(PdfRenderer& renderer, MainWidget* owner,const std::wstring& path,float zoom,float scale,bool wait=true){
+static GLuint request(PdfRenderer& renderer, MainWidget* owner,const std::wstring& path,float zoom,float scale,bool wait=true,bool preview=false){
  GLuint texture=0;for(int i=0;i<(wait?100:1);++i){owner->opengl_widget->makeCurrent();int w=0,h=0;
- texture=renderer.find_rendered_page(path,0,true,-1,1,1,zoom,scale,&w,&h);GLint tw=0;if(texture){bind(texture);glGetTexLevelParameteriv(GL_TEXTURE_2D,0,GL_TEXTURE_WIDTH,&tw);}owner->opengl_widget->doneCurrent();
+ texture=renderer.find_rendered_page(path,0,true,-1,1,1,zoom,scale,&w,&h,preview);GLint tw=0;if(texture){bind(texture);glGetTexLevelParameteriv(GL_TEXTURE_2D,0,GL_TEXTURE_WIDTH,&tw);}owner->opengl_widget->doneCurrent();
  if(texture && (!wait || tw==w))return texture;settle();}return texture;
 }
 static void run(){try{
@@ -49,6 +49,11 @@ static void run(){try{
  check(request(renderer,owner,file.toStdWString(),1.6,1,false)==high,"fallback picks closest scale instead of smallest");
  owner->opengl_widget->makeCurrent();bind(high);GLint filter=0;glGetTexParameteriv(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,&filter);check(filter==GL_LINEAR,"temporary scaled texture uses smooth filtering");owner->opengl_widget->doneCurrent();
  check(request(renderer,owner,file.toStdWString(),2,1)==high,"exact render reused");owner->opengl_widget->makeCurrent();bind(high);glGetTexParameteriv(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,&filter);check(filter==GL_NEAREST,"native size restores crisp filtering");owner->opengl_widget->doneCurrent();
+ check(request(renderer,owner,file.toStdWString(),2.4,1,false,true)==high,"pinch reuses cached page");
+ settle(350);
+ check(request(renderer,owner,file.toStdWString(),2.4,1,false,true)==high,"no full render during pinch");
+ auto finalTexture=request(renderer,owner,file.toStdWString(),2.4,1);
+ check(finalTexture && finalTexture!=high,"release renders at final resolution");
  quit=true;renderer.join_threads();owner->opengl_widget->makeCurrent();renderer.free_all_resources_for_document(file.toStdWString());owner->opengl_widget->doneCurrent();
  const float dpr=owner->opengl_widget->devicePixelRatioF();auto exact=request(*owner->pdf_renderer,owner,file.toStdWString(),0.827f,dpr);check(exact,"native display texture ready");
  owner->invalidate_render();owner->validate_render();settle(200);auto image=owner->opengl_widget->grabFramebuffer();

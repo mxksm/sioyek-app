@@ -2654,6 +2654,7 @@ void Document::embed_annotations(std::wstring new_file_path) {
 
     for (auto [page_number, drawings] : page_freehand_drawings) {
         for (auto drawing : drawings) {
+            if (drawing.image) continue; // Image corners are not PDF ink paths.
             fz_page* page = load_cached_page(page_number);
             pdf_page* pdf_page = pdf_page_from_fz_page(context, page);
             pdf_annot* drawing_annot = pdf_create_annot(context, pdf_page, PDF_ANNOT_INK);
@@ -3578,6 +3579,12 @@ std::vector<InkSelectionItem> Document::select_ink(const QPolygonF& polygon, con
     for (const auto& [page, drawings] : page_freehand_drawings) {
         for (int i=0;i<int(drawings.size());++i) {
             const auto& drawing=drawings[i];
+            if (drawing.image) {
+                if (area.intersects(QRectF(QPointF(drawing.points[0].pos.x, drawing.points[0].pos.y),
+                                           QPointF(drawing.points[1].pos.x, drawing.points[1].pos.y)).normalized()))
+                    result.push_back({page,i,drawing});
+                continue;
+            }
             if (drawing.type<'a' || drawing.type>'z' || (mask && !mask[drawing.type-'a'])) continue;
             QPainterPath stroke;
             for (size_t j=0;j<drawing.points.size();++j) {
@@ -3598,7 +3605,7 @@ bool Document::valid_ink_selection(const std::vector<InkSelectionItem>& selectio
         if (page == page_freehand_drawings.end() || item.index < 0 ||
             item.index >= int(page->second.size()) || !seen.emplace(item.page,item.index).second) return false;
         const auto& current = page->second[item.index];
-        if (current.creattion_time != item.drawing.creattion_time ||
+        if (current.image != item.drawing.image || current.creattion_time != item.drawing.creattion_time ||
             current.type != item.drawing.type || current.alpha != item.drawing.alpha ||
             current.points.size() != item.drawing.points.size()) return false;
         for (size_t i=0; i<current.points.size(); ++i) {
@@ -3624,7 +3631,7 @@ bool Document::recolor_ink(std::vector<InkSelectionItem>& selection, char color)
     // Edit in place so overlapping strokes keep their stacking order.
     InkEdit edit;
     for (auto& item : selection) {
-        if (item.drawing.type == color) continue;
+        if (item.drawing.image || item.drawing.type == color) continue;
         auto& page = page_freehand_drawings[item.page];
         edit.before.try_emplace(item.page, page);
         page[item.index].type = color;
@@ -3703,11 +3710,16 @@ void Document::record_ink_edit(InkEdit edit) {
 void Document::trim_ink_history() {
     // Keep at least the latest operation, but cap retained snapshots at 32 MiB.
     size_t bytes=0;
+    std::set<const PastedImage*> counted;
     for(size_t i=ink_edits_.size();i>0;--i) {
         const auto& op=ink_edits_[i-1];
         if(op.added) bytes+=op.added->second.points.size()*sizeof(FreehandDrawingPoint);
         for(const auto* snapshot:{&op.before,&op.after}) for(const auto& [page,drawings]:*snapshot)
-            for(const auto& drawing:drawings) bytes+=sizeof(drawing)+drawing.points.size()*sizeof(FreehandDrawingPoint);
+            for(const auto& drawing:drawings) {
+                bytes += sizeof(drawing)+drawing.points.size()*sizeof(FreehandDrawingPoint);
+                if (drawing.image && counted.insert(drawing.image.get()).second)
+                    bytes += drawing.image->pixels.sizeInBytes() + drawing.image->png.size()*sizeof(QChar);
+            }
         if(i<ink_edits_.size() && (bytes>32*1024*1024 || ink_edits_.size()-i>=30)) {
             ink_edits_.erase(ink_edits_.begin(),ink_edits_.begin()+i);break;
         }
@@ -3784,7 +3796,7 @@ bool Document::erase_freehand_brush(AbsoluteDocumentPos from, AbsoluteDocumentPo
         };
         for (auto& drawing : drawings) {
             int type = drawing.type - 'a';
-            if (type < 0 || type >= 26 || !mask[type] || drawing.points.empty()) {
+            if (drawing.image || type < 0 || type >= 26 || !mask[type] || drawing.points.empty()) {
                 remaining.push_back(std::move(drawing));
                 continue;
             }
@@ -4177,6 +4189,13 @@ void Document::load_drawings() {
                     point.thickness = t_array.at(i).toDouble();
                     drawing.points.push_back(point);
                 }
+                if (drawing_object.contains("image_png")) {
+                    const QString png = drawing_object["image_png"].toString();
+                    if (drawing.points.size() != 2) continue;
+                    const auto pixels = QImage::fromData(QByteArray::fromBase64(png.toLatin1()), "PNG");
+                    if (pixels.isNull()) continue;
+                    drawing.image = std::make_shared<PastedImage>(PastedImage{pixels, png});
+                }
                 page_freehand_drawings[page_number].push_back(drawing);
             }
         }
@@ -4236,6 +4255,7 @@ bool Document::persist_drawings(bool force) {
             drawing_object["creation_time"] = drawing.creattion_time.toString(Qt::ISODateWithMs);
             drawing_object["type"] = drawing.type;
             drawing_object["alpha"] = drawing.alpha;
+            if (drawing.image) drawing_object["image_png"] = drawing.image->png;
             //QJsonArray points;
             QJsonArray points_xs;
             QJsonArray points_ys;

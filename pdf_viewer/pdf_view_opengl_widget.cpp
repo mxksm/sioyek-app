@@ -1197,7 +1197,7 @@ void PdfViewOpenGLWidget::render_page(int page_number, bool in_overview, ColorPa
             zoom_level,
             devicePixelRatioF(),
             &rendered_width,
-            &rendered_height);
+            &rendered_height, pinch_preview);
 
         if (is_helper && !texture){
             is_helper_waiting_for_render = true;
@@ -1553,6 +1553,29 @@ void PdfViewOpenGLWidget::my_render(QPainter* painter) {
             }
         }
     }
+    // Composite pasted images above the page but below annotations and pen strokes.
+    bool painting_images = false;
+    for (int page : visible_pages) {
+        for (const auto& item : doc()->get_page_drawings(page)) {
+            if (!item.image) continue;
+            const auto a = item.points.front().pos.to_window(document_view);
+            const auto b = item.points.back().pos.to_window(document_view);
+            const QRectF target(QPointF(a.x, a.y), QPointF(b.x, b.y));
+            if (!target.intersects(rect())) continue;
+            if (!painting_images) {
+                painter->endNativePainting();
+                painter->save();
+                painter->setRenderHint(QPainter::SmoothPixmapTransform);
+                painting_images = true;
+            }
+            painter->drawImage(target, item.image->pixels);
+        }
+    }
+    if (painting_images) {
+        painter->restore();
+        painter->beginNativePainting();
+        bind_default();
+    }
     std::vector<int> neighbors;
     if (document_view->is_presentation_mode()) {
         if (PRERENDER_NEXT_PAGE) {
@@ -1567,7 +1590,7 @@ void PdfViewOpenGLWidget::my_render(QPainter* painter) {
             neighbors.push_back(visible_pages.back() + distance);
         }
     }
-    prefetch_pages(neighbors);
+    if (!pinch_preview) prefetch_pages(neighbors);
 
     if (fastread_mode) {
 
@@ -3436,6 +3459,7 @@ void PdfViewOpenGLWidget::render_drawings(DocumentView* dv, const std::vector<Fr
     const double ratio = devicePixelRatioF();
     for (auto it = drawings.rbegin(); it != drawings.rend(); ++it) {
         const auto& drawing = *it;
+        if (drawing.image) continue;
         int type = drawing.type - 'a';
         if (type < 0 || type >= 26 || !visible_drawing_mask[type]) continue;
         float source_color[4] = {HIGHLIGHT_COLORS[type*3], HIGHLIGHT_COLORS[type*3+1],

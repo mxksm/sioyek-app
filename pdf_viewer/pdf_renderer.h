@@ -169,7 +169,7 @@ public:
         std::shared_ptr<std::atomic<bool>> cancelled = {},
         std::optional<SearchScope> scope = {});
 
-    GLuint find_rendered_page(std::wstring path, int page, bool should_render_annotations, int index, int num_h_slices, int num_v_slices, float zoom_level, float display_scale, int* page_width, int* page_height);
+    GLuint find_rendered_page(std::wstring path, int page, bool should_render_annotations, int index, int num_h_slices, int num_v_slices, float zoom_level, float display_scale, int* page_width, int* page_height, bool preview = false);
     void begin_frame(QWidget* owner);
     void protect_texture(QWidget* owner, GLuint texture);
     void delete_old_pages(bool force_all = false, bool invalidate_all = false);

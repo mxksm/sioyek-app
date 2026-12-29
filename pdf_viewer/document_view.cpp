@@ -588,6 +588,8 @@ void DocumentView::goto_right() {
 }
 
 float DocumentView::set_zoom_level(float zl, bool should_exit_auto_resize_mode, bool readjust) {
+    if (!std::isfinite(zl) || zl <= 0) zl = zoom_level > 0 && std::isfinite(zoom_level) ? zoom_level : 1.0f;
+    zl = std::max(zl, 0.01f);
 #ifdef SIOYEK_ANDROID
     const float max_zoom_level = 6.0f;
 #else
@@ -637,6 +639,7 @@ float DocumentView::zoom_out(float zoom_factor, bool readjust) {
 
 float DocumentView::zoom_in_cursor(WindowPos mouse_pos, float zoom_factor) {
 
+    if (!std::isfinite(zoom_factor) || zoom_factor <= 0 || zoom_factor == 1) return zoom_level;
     VirtualPos prev_mouse_abs_pos = window_to_virtual_pos(mouse_pos);
 
     VirtualPos prev_document_offset = get_virtual_offset();
@@ -645,7 +648,8 @@ float DocumentView::zoom_in_cursor(WindowPos mouse_pos, float zoom_factor) {
     fvec2 diff = prev_mouse_abs_pos - prev_document_offset;
 
     float old_zoom_level = zoom_level;
-    float new_zoom_level = set_zoom_level(zoom_level * zoom_factor, false);
+    float new_zoom_level = set_zoom_level(zoom_level * zoom_factor, false, false);
+    if (new_zoom_level == old_zoom_level || old_zoom_level <= 0) return new_zoom_level;
     float actual_inc = new_zoom_level / old_zoom_level;
 
     fvec2 new_diff = diff / actual_inc;
@@ -812,7 +816,7 @@ void DocumentView::open_document(const std::wstring& doc_path,
     reset_doc_state();
 
     if (prev_state) {
-        zoom_level = prev_state.value().zoom_level;
+        set_zoom_level(prev_state.value().zoom_level, false, false);
         AbsoluteDocumentPos prev_offset;
         prev_offset.x = prev_state.value().offset_x;
         prev_offset.y = prev_state.value().offset_y;
@@ -830,7 +834,7 @@ void DocumentView::open_document(const std::wstring& doc_path,
         }
         if (prev_state.size() > 0) {
             OpenedBookState previous_state = prev_state[0];
-            zoom_level = previous_state.zoom_level;
+            set_zoom_level(previous_state.zoom_level, false, false);
             //offset_x = previous_state.offset_x;
             //offset_y = previous_state.offset_y;
             set_offsets(previous_state.offset_x, previous_state.offset_y);

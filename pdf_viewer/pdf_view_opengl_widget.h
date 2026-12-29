@@ -230,6 +230,7 @@ public:
     float last_cache_zoom_level = -1;
     QDateTime last_scratchpad_update_datetime;
 
+    bool pinch_preview = false;
     bool visible_drawing_mask[26];
     FreehandDrawing current_drawing;
     std::vector<FreehandDrawing> moving_drawings;

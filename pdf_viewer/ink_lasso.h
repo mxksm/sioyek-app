@@ -25,6 +25,8 @@ public:
     void release(QPointF point);
     void clear();
     bool yank(bool cut = false, char reg = '"');
+    static void paste_image(MainWidget* pane);
+    bool insert(QPointF center, std::vector<FreehandDrawing> strokes);
     static void paste_at_center(MainWidget* pane, char reg = '"');
     bool paste(QPointF center, char reg = '"');
     bool handle_key(QKeyEvent* event);

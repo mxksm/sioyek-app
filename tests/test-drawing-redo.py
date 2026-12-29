@@ -16,6 +16,13 @@ for name in names:
 
 fixture = r'''
 #include <cassert>
+#include <set>
+#include <memory>
+using QChar = char16_t;
+struct PastedImage {
+    struct { size_t sizeInBytes() const {return 0;} } pixels;
+    std::string png;
+};
 #include <map>
 #include <mutex>
 #include <optional>
@@ -30,6 +37,7 @@ struct FreehandDrawing {
     QDateTime creattion_time;
     char type;
     float alpha;
+    std::shared_ptr<const PastedImage> image;
 };
 struct DocumentPos { int page; };
 struct Document {

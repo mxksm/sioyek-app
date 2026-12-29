@@ -5,6 +5,11 @@
 #include "pdf_view_opengl_widget.h"
 extern std::vector<MainWidget*> windows;
 #include <QPainter>
+#include <QClipboard>
+#include <QApplication>
+#include <QBuffer>
+#include <QMimeData>
+#include <QImageReader>
 #include <QPainterPath>
 #include <QLineF>
 #include <QKeyEvent>
@@ -73,7 +78,10 @@ using InkClipboard = std::vector<FreehandDrawing>;
 std::map<char,std::shared_ptr<const InkClipboard>> ink_registers;
 size_t ink_bytes(const InkClipboard& strokes) {
     size_t bytes=0;
-    for (const auto& stroke : strokes) bytes+=sizeof(stroke)+stroke.points.size()*sizeof(FreehandDrawingPoint);
+    for (const auto& stroke : strokes) {
+        bytes += sizeof(stroke) + stroke.points.size()*sizeof(FreehandDrawingPoint);
+        if (stroke.image) bytes += stroke.image->pixels.sizeInBytes() + stroke.image->png.size()*sizeof(QChar);
+    }
     return bytes;
 }
 }
@@ -106,7 +114,8 @@ bool InkLasso::yank(bool cut, char reg) {
     for (const auto& [name,strokes] : ink_registers) {
         if (name!='"' && name!=reg && counted.insert(strokes.get()).second) bytes+=ink_bytes(*strokes);
     }
-    if (bytes>32*1024*1024) {
+    // Always allow a single image in the unnamed register so it can be cut.
+    if (bytes>32*1024*1024 && !(reg=='"' && copied->size()==1 && copied->front().image)) {
         pane_->set_status_message(L"Ink registers are full (32 MiB); reuse a named register or select less ink"); return false;
     }
     if (cut && !pane_->doc()->replace_ink(selected_,{})) return false;
@@ -130,7 +139,60 @@ bool InkLasso::paste(QPointF center, char reg) {
     if (!pane_->doc() || pane_->is_rotated() || drag_!=Drag::None) return false;
     auto it=ink_registers.find(reg);
     if (it==ink_registers.end()) {pane_->set_status_message(L"Ink register is empty");return false;}
-    auto strokes=*it->second;
+    return insert(center, *it->second);
+}
+
+void InkLasso::paste_image(MainWidget* pane) {
+    if (!pane->doc() || pane->is_rotated() || pane->is_scratchpad_mode()) return;
+    auto clipboard = QApplication::clipboard();
+    auto pixels = clipboard->image();
+    if (pixels.isNull()) {
+        const auto mime = clipboard->mimeData();
+        if (mime && mime->urls().size() == 1 && mime->urls().first().isLocalFile()) {
+            QImageReader reader(mime->urls().first().toLocalFile());
+            reader.setAutoTransform(true);
+            pixels = reader.read();
+        }
+    }
+    if (pixels.isNull()) {
+        pane->set_status_message(L"No image on the clipboard");
+        return;
+    }
+    // Bound the embedded raster and fit its initial placement inside the visible page.
+    const QSizeF natural = QSizeF(pixels.size()) / pixels.devicePixelRatio();
+    if (std::max(pixels.width(), pixels.height()) > 2048)
+        pixels = pixels.scaled(2048, 2048, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    pixels.setDevicePixelRatio(1);
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    if (!buffer.open(QIODevice::WriteOnly) || !pixels.save(&buffer, "PNG")) {
+        pane->set_status_message(L"Could not encode clipboard image");
+        return;
+    }
+    auto view = pane->central_widget;
+    auto center = pane->laser_position(view->mapTo(pane, view->rect().center()));
+    auto doc = pane->doc();
+    const int page = pane->dv()->get_center_page_number();
+    if (page < 0 || page >= doc->num_pages()) return;
+    const auto origin = DocumentPos{page,0,0}.to_absolute(doc);
+    const double zoom = pane->dv()->get_zoom_level();
+    const double pw = doc->get_page_width(page), ph = doc->get_page_height(page);
+    const double scale = std::min({1.0/zoom, 0.75*std::min(pw, view->width()/zoom)/natural.width(),
+                                  0.75*std::min(ph, view->height()/zoom)/natural.height()});
+    const float w = natural.width()*scale, h = natural.height()*scale;
+    center.setX(std::clamp<double>(center.x(), origin.x+w/2, origin.x+pw-w/2));
+    center.setY(std::clamp<double>(center.y(), origin.y+h/2, origin.y+ph-h/2));
+    FreehandDrawing image;
+    image.type = 'e';
+    image.points = {{{0,0},1},{{w,h},1}};
+    image.image = std::make_shared<PastedImage>(PastedImage{pixels, QString::fromLatin1(bytes.toBase64())});
+    if (!pane->lasso_enabled_) pane->toggle_ink_lasso();
+    if (pane->ink_lasso_ && pane->ink_lasso_->insert(center, {image}))
+        pane->set_status_message(L"Image pasted. Drag to move or drag a corner to resize.");
+}
+
+bool InkLasso::insert(QPointF center, std::vector<FreehandDrawing> strokes) {
+    if (drag_ != Drag::None) return false;
     QRectF bounds; bool first=true;
     for (const auto& stroke : strokes) for (const auto& point : stroke.points) {
         QRectF r(point.pos.x-point.thickness/2,point.pos.y-point.thickness/2,point.thickness,point.thickness);
@@ -196,7 +258,12 @@ void InkLasso::paintEvent(QPaintEvent*) {
             for(const auto& item:selected_) {
                 QPolygonF points;
                 for(const auto& point:item.drawing.points) points<<window_point(transform_.map(QPointF(point.pos.x,point.pos.y)));
-                if(points.size()==1)p.drawEllipse(points.front(),2,2);else p.drawPolyline(points);
+                if (item.drawing.image && points.size() == 2) {
+                    p.save();
+                    p.setOpacity(0.7);
+                    p.drawImage(points.boundingRect(), item.drawing.image->pixels);
+                    p.restore();
+                } else if(points.size()==1)p.drawEllipse(points.front(),2,2);else p.drawPolyline(points);
             }
         }
     }

@@ -8357,31 +8357,23 @@ bool MainWidget::event(QEvent* event) {
             }
             if (gesture->gesture(Qt::PinchGesture)) {
                 QPinchGesture* pinch = static_cast<QPinchGesture*>(gesture->gesture(Qt::PinchGesture));
-                if (pinch->state() == Qt::GestureStarted) {
-                    is_pinching = true;
-                    pdf_renderer->no_rerender = true;
+                const auto state = pinch->state();
+                is_pinching = state == Qt::GestureStarted || state == Qt::GestureUpdated;
+                opengl_widget->pinch_preview = is_pinching;
+                if (TOUCH_MODE) pdf_renderer->no_rerender = is_pinching;
+                const float scale = pinch->scaleFactor();
+                if (state != Qt::GestureCanceled && (pinch->changeFlags() & QPinchGesture::ScaleFactorChanged)
+                    && std::isfinite(scale) && scale > 0 && scale != 1) {
+                    if (opengl_widget->get_overview_page()) opengl_widget->zoom_overview(scale);
+                    else dv()->zoom_in_cursor(WindowPos(mapFromGlobal(QCursor::pos())), scale);
                 }
-                if ((pinch->state() == Qt::GestureFinished) || (pinch->state() == Qt::GestureCanceled)) {
-                    is_pinching = false;
+                if (is_pinching) {
+                    // Let Qt coalesce continuous updates. Refresh the rest of the UI on release.
+                    opengl_widget->update();
+                    if (lasso_enabled_ && ink_lasso_) ink_lasso_->update();
+                } else {
                     is_dragging = false;
-                    pdf_renderer->no_rerender = false;
                     invalidate_render();
-                }
-                float scale = pinch->scaleFactor();
-
-                if ((pinch->scaleFactor() >= 1 && pinch->lastScaleFactor() >= 1)
-                    || (pinch->scaleFactor() <= 1 && pinch->lastScaleFactor() <= 1)
-                    ){
-
-                    if (opengl_widget->get_overview_page()){
-                        opengl_widget->zoom_overview(scale);
-                    }
-                    else{
-                        QPoint cursor = mapFromGlobal(QCursor::pos());
-                        WindowPos cursor_pos = {cursor.x(), cursor.y()};
-                        dv()->zoom_in_cursor(cursor_pos, scale);
-                    }
-                    validate_render();
                 }
                 return true;
             }
@@ -11886,6 +11878,14 @@ bool MainWidget::eventFilter(QObject* object, QEvent* event) {
         if (object == this && event->type() == QEvent::WindowDeactivate) {
             activation_click_timestamp_ = 0;
             focus_only_mouse_buttons_ = Qt::NoButton;
+            // Switching apps mid-pinch can swallow the gesture's final event.
+            for (auto pane : {this, split_pane_.data()}) {
+                if (!pane || !pane->is_pinching) continue;
+                pane->is_pinching = false;
+                pane->opengl_widget->pinch_preview = false;
+                pane->pdf_renderer->no_rerender = false;
+                pane->invalidate_render();
+            }
             finish_recent_tab_cycle(false);
             stop_temporary_eraser();
             if (split_pane_) split_pane_->stop_temporary_eraser();

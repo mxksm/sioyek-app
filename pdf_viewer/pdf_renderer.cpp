@@ -179,7 +179,7 @@ void PdfRenderer::add_request(std::wstring document_path,
 
 //should only be called from the main thread
 
-GLuint PdfRenderer::find_rendered_page(std::wstring path, int page, bool should_render_annotations, int index, int num_h_slices, int num_v_slices, float zoom_level, float display_scale, int* page_width, int* page_height) {
+GLuint PdfRenderer::find_rendered_page(std::wstring path, int page, bool should_render_annotations, int index, int num_h_slices, int num_v_slices, float zoom_level, float display_scale, int* page_width, int* page_height, bool preview) {
     //fz_document* doc = get_document_with_path(path);
     if (path.size() > 0) {
         RenderRequest req;
@@ -253,15 +253,7 @@ GLuint PdfRenderer::find_rendered_page(std::wstring path, int page, bool should_
         cached_response_mutex.unlock();
         wake_for_pixmap_cleanup();
         if (result == 0) {
-            if (TOUCH_MODE) {
-                if (!no_rerender) {
-                    add_request(path, page, should_render_annotations, zoom_level, display_scale, index, num_h_slices, num_v_slices);
-                }
-            }
-            else {
-                add_request(path, page, should_render_annotations, zoom_level, display_scale, index, num_h_slices, num_v_slices);
-            }
-            return try_closest_rendered_page(
+            auto fallback = try_closest_rendered_page(
                 path,
                 page,
                 should_render_annotations,
@@ -273,6 +265,10 @@ GLuint PdfRenderer::find_rendered_page(std::wstring path, int page, bool should_
                 page_width,
                 page_height
             );
+            // Keep newly exposed pages visible, but avoid rasterizing every pinch increment.
+            if ((!preview || !fallback) && !(TOUCH_MODE && no_rerender))
+                add_request(path, page, should_render_annotations, zoom_level, display_scale, index, num_h_slices, num_v_slices);
+            return fallback;
         }
         // Refresh filtering on existing textures too (including a texture
         // previously used as a scaled fallback). Native-size pages stay crisp.
@@ -296,7 +292,7 @@ GLuint PdfRenderer::try_closest_rendered_page(std::wstring doc_path, int page, b
     GLuint best_texture = 0;
 
     for (const auto& cached_resp : cached_responses) {
-        if (cached_resp.pending) continue;
+        if (cached_resp.pending || cached_resp.invalid) continue;
         if ((cached_resp.request.slice_index == index) &&
             (cached_resp.request.num_h_slices == num_h_slices) &&
             (cached_resp.request.num_v_slices == num_v_slices) &&

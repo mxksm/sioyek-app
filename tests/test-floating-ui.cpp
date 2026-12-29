@@ -31,6 +31,55 @@ static void key(int code,QString text={},Qt::KeyboardModifiers mods=Qt::NoModifi
     QKeyEvent event(QEvent::KeyPress,code,mods,text);QApplication::sendEvent(target,&event);settle();
 }
 static void type(QString text){for(auto c:text)key(c.toUpper().unicode(),QString(c));}
+static void check_zoom_and_image(MainWidget* pane) {
+    auto view = pane->dv();
+    const WindowPos anchor{200,200};
+    view->set_zoom_level(10,true);
+    for (int i=0; i<200; ++i) {
+        view->zoom_in_cursor(anchor,1.15f);
+        view->zoom_in_cursor(anchor,0.94f);
+        check(view->get_zoom_level()>9 && view->get_zoom_level()<10, "zoom reverses at cap");
+        view->zoom_in_cursor(anchor,1.1f);
+    }
+    for (float invalid : {-2.f, 0.f, std::numeric_limits<float>::quiet_NaN(),
+                          std::numeric_limits<float>::infinity()}) {
+        view->zoom_in_cursor(anchor,invalid);
+        view->set_zoom_level(invalid,true);
+        check(view->get_zoom_level()==10 && std::isfinite(view->get_offset_y()), "invalid scale rejected");
+    }
+    view->set_zoom_level(1,true);
+    view->goto_page(0);
+    pane->validate_render();settle();
+    auto doc = pane->doc();
+    QImage image(120,60,QImage::Format_ARGB32);
+    image.fill(QColor(249,17,149));
+    QApplication::clipboard()->setImage(image);
+    QKeyEvent paste(QEvent::KeyPress,Qt::Key_V,Qt::ControlModifier,"v");
+    QApplication::sendEvent(pane,&paste);
+    settle();
+    check(pane->lasso_enabled_ && pane->ink_lasso_->has_selection(),"Cmd+V selects pasted image");
+    const int page = view->get_center_page_number();
+    auto items = doc->get_page_drawings(page);
+    check(items.size()==1 && items.front().image, "one image pasted");
+    const auto& corners = items.front().points;
+    check(corners.size()==2 && std::abs(corners[1].pos.x-corners[0].pos.x-
+        2*(corners[1].pos.y-corners[0].pos.y))<0.01,"aspect ratio preserved");
+    pane->stop_ink_lasso();
+    const auto frame = pane->opengl_widget->grabFramebuffer();
+    auto pixel = frame.pixelColor(frame.width()/2,frame.height()/2);
+    check(pixel.red()>235 && pixel.green()<30 && pixel.blue()>130 && pixel.blue()<165,"image rendered at center");
+    doc->undo_freehand_drawing();
+    check(doc->get_page_drawings(page).empty(),"undo image paste");
+    doc->redo_freehand_drawing();
+    check(doc->persist_drawings(true),"save pasted image");
+    doc->delete_all_drawings();
+    doc->load_drawings();
+    auto saved = doc->get_page_drawings(page);
+    check(saved.size()==1 && saved.front().image && saved.front().image->pixels.pixelColor(0,0)==image.pixelColor(0,0),
+          "image survives sidecar reload");
+    doc->delete_all_drawings();
+    doc->persist_drawings();
+}
 static void check_pen_wheel(MainWidget* owner, MainWidget* pane) {
     owner->focus_split_pane(pane != owner);
     pane->set_hand_drawing_mode(true);
@@ -222,6 +271,7 @@ static void run(){try{
     check_shadow(owner->floating_tabs_);
     check_shadow(owner->command_hints_label);
     check_shadow(owner->text_command_line_edit_container);
+    check_zoom_and_image(owner);
     test_menus(owner);check_status(owner);
     owner->set_hand_drawing_mode(true);owner->set_freehand_thickness(5);owner->validate_ui();
     check(owner->status_label_right->text()=="Pen 5" && owner->status_ink_swatch_->isVisible(),"pen status shows width and ink swatch");
@@ -254,7 +304,7 @@ static void run(){try{
     owner->grab().save("/tmp/sioyek-compact-status-window.png");
     check_pen_wheel(owner, owner);
     check_pen_wheel(owner, right);
-    qInfo("PASS: floating list/table menus, Vim selection/deletion, compact status, zoom timeout, split geometry");result=0;QCoreApplication::exit(0);
+    qInfo("PASS: zoom limits, clipboard images, floating list/table menus, Vim selection/deletion, compact status, zoom timeout, split geometry");result=0;QCoreApplication::exit(0);
 }catch(const std::exception& e){qCritical("FAIL: %s",e.what());QCoreApplication::exit(1);}}
 static void schedule(){QTimer::singleShot(1200,qApp,run);}Q_COREAPP_STARTUP_FUNCTION(schedule)
 int main(int,char** argv){QStandardPaths::setTestModeEnabled(true);QTemporaryDir dir;auto path=dir.path()+"/menus.pdf";
