@@ -925,7 +925,7 @@ void MainWidget::mouseMoveEvent(QMouseEvent* mouse_event) {
 
     // if the mouse has moved too much when pressing middle mouse button, we assume that the user wants to drag
     // instead of smart jump
-    if (QGuiApplication::mouseButtons() & Qt::MouseButton::MiddleButton) {
+    if (mouse_press_modifiers_.contains(int(Qt::MiddleButton)) && (QGuiApplication::mouseButtons() & Qt::MiddleButton)) {
         if ((!bookmark_move_data.has_value()) && (!portal_move_data.has_value())) {
             if ((mpos.manhattan(last_mouse_down_window_pos)) > 50) {
                 is_dragging = true;
@@ -1603,7 +1603,7 @@ MainWidget::MainWidget(fz_context* mupdf_context,
             validate_ui();
         }
 
-        if (QGuiApplication::mouseButtons() & Qt::MouseButton::MiddleButton) {
+        if (mouse_press_modifiers_.contains(int(Qt::MiddleButton)) && (QGuiApplication::mouseButtons() & Qt::MiddleButton)) {
             if ((last_middle_down_time.msecsTo(QTime::currentTime()) > 200) && (!is_middle_click_being_used())) {
                 if ((!middle_click_hold_command_already_executed) && (!is_moving_annotations())) {
                     execute_macro_if_enabled(HOLD_MIDDLE_CLICK_COMMAND);
@@ -2137,6 +2137,7 @@ class PenColorWheel final : public QWidget {
     char initial;
 public:
     bool picked = false;
+    bool mouse_triggered = false;
     char selected;
     PenColorWheel(QWidget* pane, PdfViewOpenGLWidget* view, char ink)
         : QWidget(pane), initial(ink), selected(ink) {
@@ -2200,6 +2201,17 @@ public:
 // The window owns the gesture so crossing the split cannot change the target pane.
 bool MainWidget::filter_pen_wheel(QObject* object, QEvent* event) {
     if (!pen_wheel_) return false;
+    auto commit = [&] {
+        auto pane = active_pane();
+        if (pane == pen_wheel_->parentWidget() && pen_wheel_->picked)
+            pane->set_ink_color(pen_wheel_->selected);
+        delete pen_wheel_.data();
+    };
+    if (pen_wheel_->mouse_triggered && event->type() == QEvent::MouseButtonRelease &&
+        static_cast<QMouseEvent*>(event)->button() == Qt::ForwardButton) {
+        commit();
+        return true;
+    }
     const auto type = event->type();
     if (type == QEvent::MouseMove) {
         pen_wheel_->preview(mouse_global_position(static_cast<QMouseEvent*>(event)));
@@ -2208,11 +2220,8 @@ bool MainWidget::filter_pen_wheel(QObject* object, QEvent* event) {
     if (type == QEvent::KeyRelease || type == QEvent::KeyPress || type == QEvent::ShortcutOverride) {
         auto key = static_cast<QKeyEvent*>(event);
         if (key->key() == Qt::Key_Control) {
-            if (type == QEvent::KeyRelease && !key->isAutoRepeat()) {
-                auto pane = active_pane();
-                if (pane == pen_wheel_->parentWidget() && pen_wheel_->picked)
-                    pane->set_ink_color(pen_wheel_->selected);
-                delete pen_wheel_.data();
+            if (!pen_wheel_->mouse_triggered && type == QEvent::KeyRelease && !key->isAutoRepeat()) {
+                commit();
             }
             return false;
         }
@@ -3721,6 +3730,10 @@ TextUnderPointerInfo MainWidget::find_location_of_text_under_pointer(DocumentPos
 }
 
 void MainWidget::mouseReleaseEvent(QMouseEvent* mevent) {
+#ifdef Q_OS_MACOS
+    if ((mevent->button() == Qt::MiddleButton || mevent->button() == Qt::BackButton ||
+         mevent->button() == Qt::ForwardButton) && !mouse_press_modifiers_.contains(int(mevent->button()))) return;
+#endif
     // A drag keeps the behavior chosen on press. In particular, pressing Cmd
     // to copy just before releasing a selection must not become a smart jump.
     const auto modifiers = mouse_press_modifiers_.take(int(mevent->button()));
@@ -3892,6 +3905,10 @@ int MainWidget::update_recent_clicks(AbsoluteDocumentPos mouse_abspos) {
 }
 
 void MainWidget::mouseDoubleClickEvent(QMouseEvent* mevent) {
+#ifdef Q_OS_MACOS
+    if (mevent->button() == Qt::MiddleButton || mevent->button() == Qt::BackButton ||
+        mevent->button() == Qt::ForwardButton) return mousePressEvent(mevent);
+#endif
     if (!TOUCH_MODE) {
         WindowPos click_pos = { mevent->pos().x(), mevent->pos().y() };
         AbsoluteDocumentPos mouse_abspos = main_document_view->window_to_absolute_document_pos(click_pos);
@@ -3936,6 +3953,26 @@ void MainWidget::handle_triple_click(AbsoluteDocumentPos mouse_abspos) {
 }
 
 void MainWidget::mousePressEvent(QMouseEvent* mevent) {
+#ifdef Q_OS_MACOS
+    const auto button = mevent->button();
+    if (doc() && !is_menu_focused() && (button == Qt::MiddleButton ||
+        ((button == Qt::BackButton || button == Qt::ForwardButton) &&
+         (lasso_enabled_ || freehand_drawing_mode != DrawingMode::None)))) {
+        setFocus(Qt::MouseFocusReason);
+        if (is_drawing || temporary_eraser_active || brush_eraser_enabled) return;
+        if (button == Qt::MiddleButton) {
+            set_hand_drawing_mode(!lasso_enabled_ && freehand_drawing_mode == DrawingMode::None);
+        } else if (button == Qt::BackButton) {
+            if (lasso_enabled_) set_hand_drawing_mode(true);
+            else toggle_ink_lasso();
+        } else if (!tab_owner()->pen_wheel_) {
+            auto wheel = new PenColorWheel(this, opengl_widget, current_freehand_type);
+            wheel->mouse_triggered = true;
+            tab_owner()->pen_wheel_ = wheel;
+        }
+        return;
+    }
+#endif
     mouse_press_modifiers_.insert(int(mevent->button()), mevent->modifiers());
     if (mevent->button() == Qt::LeftButton) finish_pdf_text_selection();
     setFocus(Qt::MouseFocusReason);

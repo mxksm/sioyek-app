@@ -344,8 +344,7 @@ QJsonObject MainWidget::navigation_history_json() {
         if (point.id == previous_navigation_point_id_) alternate = entries.size();
         if (point.id == last_navigation_point_id_) last_visited = entries.size();
         auto item = persistence::view_to_json(point.book_state);
-        item["path"] = is_blank_canvas(point.document_path) ? "@canvas" :
-            persistence::store_path(point.document_path, QDir::homePath(), blank_canvas_path());
+        item["path"] = persistence::store_path(point.document_path, QDir::homePath(), blank_canvas_path());
         item["page"] = point.page;
         item["text"] = point.snippet;
         entries.append(item);

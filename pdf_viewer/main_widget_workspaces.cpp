@@ -53,7 +53,6 @@ public:
 };
 
 QString stored_path(const std::wstring& path) {
-    if (is_blank_canvas(path)) return "@canvas";
     return persistence::store_path(path, QDir::homePath(), blank_canvas_path());
 }
 std::wstring restored_path(const QString& path) {

@@ -2,16 +2,27 @@
 #include <QDir>
 #include <QFileInfo>
 #include <cmath>
+#include <QRegularExpression>
 
 namespace persistence {
+static bool canvas_token(const QString& path) {
+    static const QRegularExpression local("^@canvas/[a-f0-9]{64}$");
+    return path == "@canvas" || local.match(path).hasMatch();
+}
 QString store_path(const std::wstring& path, const QString& home, const QString& canvas) {
     auto text = QString::fromStdWString(path);
     if (QDir::cleanPath(text) == QDir::cleanPath(canvas)) return "@canvas";
+    const auto folder = QFileInfo(canvas).dir().filePath("local/");
+    if (text.startsWith(folder) && text.endsWith(".pdf")) {
+        const auto token = "@canvas/" + text.mid(folder.size()).chopped(4);
+        if (canvas_token(token)) return token;
+    }
     if (text.startsWith(home + '/')) text.replace(0, home.size(), "~");
     return text;
 }
 std::wstring restore_path(QString path, const QString& home, const QString& canvas) {
     if (path == "@canvas") return canvas.toStdWString();
+    if (canvas_token(path)) return QFileInfo(canvas).dir().filePath("local/" + path.mid(8) + ".pdf").toStdWString();
     if (path.startsWith("~/")) path.replace(0, 1, home);
     return path.toStdWString();
 }
@@ -94,7 +105,7 @@ std::optional<WorkspaceSnapshot> WorkspaceSnapshot::from_json(const QJsonObject&
         pane.extra = object;
         pane.path = object["path"].toString();
         const auto view = view_from_json(object["view"]);
-        if ((!result.tabs.contains(pane.path) && pane.path != "@canvas") || !view)
+        if ((!result.tabs.contains(pane.path) && !canvas_token(pane.path)) || !view)
             return invalid("Invalid workspace pane.");
         pane.view = *view;
         for (const auto& entry : object["tab_views"].toArray()) {
@@ -133,7 +144,7 @@ WorkspaceSnapshot WorkspaceSnapshot::available(const std::function<bool(const QS
             if (!result.tabs.contains(it.key())) it = pane.tab_views.erase(it);
             else ++it;
         }
-        if (pane.path != "@canvas" && !result.tabs.contains(pane.path)) {
+        if (!canvas_token(pane.path) && !result.tabs.contains(pane.path)) {
             pane.path = "@canvas";
             pane.view = {1.0f, 0.0f, 0.0f};
         }
@@ -194,7 +205,7 @@ void merge_reading_state(WorkspaceSnapshot& saved, const WorkspaceSnapshot& live
         auto views = pane.reading_views();
         const auto& selected = live.panes[i];
         if ((resized || selected.path != baseline->panes[i].path) &&
-            (saved.tabs.contains(selected.path) || selected.path == "@canvas") && valid_view(selected.view)) {
+            (saved.tabs.contains(selected.path) || canvas_token(selected.path)) && valid_view(selected.view)) {
             pane.path = selected.path;
             if (!views.contains(pane.path)) views[pane.path] = selected.view;
         }
@@ -204,7 +215,7 @@ void merge_reading_state(WorkspaceSnapshot& saved, const WorkspaceSnapshot& live
             if (!valid_view(*it)) continue;
             const auto previous = old.constFind(it.key());
             if (previous != old.cend() && same_view(*it, *previous)) continue;
-            if (saved.tabs.contains(it.key()) || (it.key() == "@canvas" && pane.path == it.key())) views[it.key()] = *it;
+            if (saved.tabs.contains(it.key()) || (canvas_token(it.key()) && pane.path == it.key())) views[it.key()] = *it;
         }
         pane.tab_views.clear();
         for (const auto& path : saved.tabs) if (views.contains(path)) pane.tab_views[path] = views[path];

@@ -142,6 +142,50 @@ static void run() {
         fresh->restore_session_layout(session);
         check(fresh->load_workspace("Split",error), "newer quit-session progress updates named workspace");
         expect(fresh,2.6,2600);
+        const auto tabs = fresh->window_tabs.paths();
+        fresh->toggle_local_canvas(); settle();
+        auto canvas = fresh->split_pane_.data();
+        check(canvas && canvas->doc()->get_path() == local_canvas_path(a).toStdWString(), "open local canvas");
+        check(fresh->window_tabs.paths() == tabs && fresh->workspace_name_ == "Split", "canvas keeps workspace");
+        view(canvas,1.5,1500);
+        fresh->focus_split_pane(0);
+        fresh->open_document(b); settle();
+        check(canvas->doc()->get_path() == local_canvas_path(a).toStdWString(), "switching PDFs leaves canvas alone");
+        fresh->toggle_local_canvas(); settle();
+        check(canvas->doc()->get_path() == local_canvas_path(b).toStdWString(), "explicit canvas switch");
+        auto layout = fresh->capture_workspace(false);
+        check(fresh->apply_workspace(layout,error,false), "restore local canvas layout");
+        canvas = fresh->split_pane_.data();
+        check(canvas && canvas->doc()->get_path() == local_canvas_path(b).toStdWString(), "restore correct canvas");
+#ifdef Q_OS_MACOS
+        fresh->focus_split_pane(1);
+        auto mouse = [&](QEvent::Type type, Qt::MouseButton button, QPoint global) {
+            QMouseEvent e(type,canvas->mapFromGlobal(global),global,type == QEvent::MouseMove ? Qt::NoButton : button,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : button,Qt::NoModifier);
+            QApplication::sendEvent(canvas,&e);
+        };
+        auto click = [&](Qt::MouseButton button) {
+            mouse(QEvent::MouseButtonPress,button,QCursor::pos());
+            mouse(QEvent::MouseButtonRelease,button,QCursor::pos());
+        };
+        click(Qt::MiddleButton);
+        check(canvas->should_draw(false), "middle click starts drawing");
+        click(Qt::BackButton);
+        check(canvas->lasso_enabled_, "button four starts lasso");
+        click(Qt::BackButton);
+        check(canvas->should_draw(false), "button four returns to drawing");
+        canvas->current_freehand_type = 'b';
+        mouse(QEvent::MouseButtonPress,Qt::ForwardButton,QCursor::pos());
+        mouse(QEvent::MouseMove,Qt::ForwardButton,QCursor::pos()-QPoint(0,50));
+        mouse(QEvent::MouseButtonRelease,Qt::ForwardButton,QCursor::pos()-QPoint(0,50));
+        check(canvas->current_freehand_type == 'r', "button five selects wheel color");
+        click(Qt::MiddleButton);
+        check(!canvas->should_draw(false), "middle click stops drawing");
+#endif
+        fresh->toggle_local_canvas(); settle();
+        check(!fresh->split_pane_ && fresh->doc()->get_path()==b, "close from canvas keeps PDF");
+        fresh->open_document(a); fresh->toggle_local_canvas(); settle();
+        expect(fresh->split_pane_,1.5,1500);
         qInfo("PASS: automatic reading state, closed/open tab membership, reorder, independent windows/splits, workspace switches and exit");
         result = 0;
     } catch(const std::exception& e) { qCritical("FAIL: %s", e.what()); }

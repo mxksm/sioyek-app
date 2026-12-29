@@ -1051,7 +1051,7 @@ bool Document::open(bool* invalid_flag, bool force_load_dimensions, std::string 
     if (doc == nullptr) {
         if (is_blank_canvas(file_name)) {
             QString error;
-            if (!ensure_blank_canvas(error)) { qWarning() << error; return false; }
+            if (!ensure_blank_canvas(error, QString::fromStdWString(file_name))) { qWarning() << error; return false; }
         }
         const QDateTime opened_at = QDateTime::currentDateTime();
         fz_try(context) {

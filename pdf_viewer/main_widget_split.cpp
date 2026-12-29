@@ -247,6 +247,39 @@ void MainWidget::adjust_split_divider(int steps, Qt::Orientation orientation) {
     owner->update_split_focus();
 }
 
+void MainWidget::toggle_local_canvas() {
+    auto owner = tab_owner();
+    if (owner != this) { owner->toggle_local_canvas(); return; }
+    finish_recent_tab_cycle(false);
+    auto source = active_pane();
+    auto other = source == this ? split_pane_.data() : this;
+    if (!source->doc()) return;
+    if (is_blank_canvas(source->doc()->get_path())) std::swap(source, other);
+    if (!source || !source->doc() || is_blank_canvas(source->doc()->get_path())) {
+        show_error_message(L"Open a PDF to use its canvas.");
+        return;
+    }
+    const auto path = local_canvas_path(source->doc()->get_path());
+    if (other && other->doc() && other->doc()->get_path() == path.toStdWString()) {
+        focus_split_pane(source == this ? 0 : 1);
+        toggle_split(pdf_splitter_->orientation());
+        return;
+    }
+    QString error;
+    if (!ensure_blank_canvas(error, path)) { show_error_message(error.toStdWString()); return; }
+    if (!other) {
+        remembered_split_view_.reset();
+        toggle_split(Qt::Horizontal);
+        other = split_pane_;
+        if (!other) return;
+        handle_fit_to_page_width(false);
+    }
+    linked_navigation_ = false;
+    other->handle_goto_tab(path.toStdWString());
+    focus_split_pane(other == this ? 0 : 1);
+    persist(true);
+}
+
 void MainWidget::toggle_split(Qt::Orientation orientation) {
 #ifndef SIOYEK_ANDROID
     MainWidget* owner = tab_owner();

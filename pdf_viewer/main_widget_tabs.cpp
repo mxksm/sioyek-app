@@ -104,7 +104,7 @@ void MainWidget::update_recent_tab_switcher() {
 void MainWidget::open_blank_canvas() {
     auto pane = tab_owner()->active_pane();
     tab_owner()->finish_recent_tab_cycle(false);
-    if (pane->doc() && is_blank_canvas(pane->doc()->get_path())) return;
+    if (pane->doc() && pane->doc()->get_path() == blank_canvas_path().toStdWString()) return;
     QString error;
     if (!ensure_blank_canvas(error)) { show_error_message(error.toStdWString()); return; }
     pane->handle_goto_tab(blank_canvas_path().toStdWString());

@@ -2,6 +2,8 @@
 #include <vector>
 #include "path.h"
 #include <QDir>
+#include <QCryptographicHash>
+#include <QRegularExpression>
 #include <QFileInfo>
 #include <QLockFile>
 #include <QSaveFile>
@@ -12,16 +14,30 @@ extern Path standard_data_path;
 inline QString blank_canvas_path() {
     return QDir(QString::fromStdWString(standard_data_path.get_path())).filePath("canvas/blank.pdf");
 }
+inline QString local_canvas_path(const std::wstring& path) {
+    QFileInfo source(QString::fromStdWString(path));
+    auto key = source.canonicalFilePath();
+    if (key.isEmpty()) key = source.absoluteFilePath();
+    const auto id = QCryptographicHash::hash(key.toUtf8(), QCryptographicHash::Sha256).toHex();
+    return QFileInfo(blank_canvas_path()).dir().filePath("local/" + QString::fromLatin1(id) + ".pdf");
+}
+inline bool is_local_canvas(const QFileInfo& file) {
+    static const QRegularExpression name("^[a-f0-9]{64}[.]pdf$");
+    return name.match(file.fileName()).hasMatch() &&
+        file.absolutePath() == QFileInfo(blank_canvas_path()).dir().filePath("local");
+}
 inline bool is_blank_canvas(const std::wstring& path) {
     const QFileInfo candidate(QString::fromStdWString(path));
     const QFileInfo canvas(blank_canvas_path());
-    return candidate.absoluteFilePath() == canvas.absoluteFilePath() ||
+    return is_local_canvas(candidate) || candidate.absoluteFilePath() == canvas.absoluteFilePath() ||
         (candidate.exists() && canvas.exists() && candidate.canonicalFilePath() == canvas.canonicalFilePath());
 }
 inline constexpr int blank_canvas_pages = 100;
 
-inline QByteArray blank_canvas_pdf(int pages) {
+inline QByteArray blank_canvas_pdf(int pages, const QByteArray& id = {}) {
     QByteArray bytes("%PDF-1.4\n% Sioyek persistent blank canvas\n");
+    // Distinct checksums keep the database view state separate for each canvas.
+    if (!id.isEmpty()) bytes += "% " + id + "\n";
     std::vector<int> offsets{0};
     auto object = [&](const QByteArray& body) {
         offsets.push_back(bytes.size());
@@ -43,8 +59,7 @@ inline QByteArray blank_canvas_pdf(int pages) {
     return bytes;
 }
 
-inline bool ensure_blank_canvas(QString& error) {
-    const QString path = blank_canvas_path();
+inline bool ensure_blank_canvas(QString& error, const QString& path = blank_canvas_path()) {
     if (!QDir().mkpath(QFileInfo(path).absolutePath())) {
         error = "Cannot create the canvas folder: " + QFileInfo(path).absolutePath();
         return false;
@@ -64,7 +79,7 @@ inline bool ensure_blank_canvas(QString& error) {
             error = "Cannot back up the original canvas: " + backup; return false;
         }
     }
-    const auto bytes = blank_canvas_pdf(blank_canvas_pages);
+    const auto bytes = blank_canvas_pdf(blank_canvas_pages, is_local_canvas(QFileInfo(path)) ? QFileInfo(path).baseName().toLatin1() : QByteArray{});
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
         error = "Cannot save the blank canvas: " + path + " (" + file.errorString() + ")";

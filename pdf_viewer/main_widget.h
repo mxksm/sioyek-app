@@ -256,6 +256,7 @@ public:
     bool workspace_p_pressed_ = false;
     void handle_open_workspace();
     void open_blank_canvas();
+    void toggle_local_canvas();
     void save_canvas_drawings();
     void remember_current_tab();
     void record_current_tab(bool restore_view);

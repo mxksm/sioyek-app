@@ -3218,6 +3218,14 @@ public:
 };
 
 // The unnumbered canvas is shared by all windows and persists on disk.
+class LocalCanvasCommand : public Command {
+public:
+    static inline const std::string cname = "toggle_local_canvas";
+    static inline const std::string hname = "Toggle this PDF's canvas in split view";
+    LocalCanvasCommand(MainWidget* w) : Command(cname, w) {}
+    void perform() override { widget->toggle_local_canvas(); }
+};
+
 class NewTabCommand : public Command {
 public:
     static inline const std::string cname = "new_tab";
@@ -8128,6 +8136,7 @@ CommandManager::CommandManager(ConfigManager* config_manager) {
     register_command<GotoBottomOfPageCommand>();
     register_command<NewWindowCommand>();
     register_command<NewTabCommand>();
+    register_command<LocalCanvasCommand>();
     register_command<SelectThemeCommand>();
     register_command<SelectStatusBadgePositionCommand>();
     register_command<SelectTabBarPositionCommand>();
