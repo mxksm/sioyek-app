@@ -3959,13 +3959,15 @@ void MainWidget::handle_triple_click(AbsoluteDocumentPos mouse_abspos) {
 void MainWidget::mousePressEvent(QMouseEvent* mevent) {
 #ifdef Q_OS_MACOS
     const auto button = mevent->button();
-    if (doc() && !is_menu_focused() && (button == Qt::MiddleButton ||
-        ((button == Qt::BackButton || button == Qt::ForwardButton) &&
-         (lasso_enabled_ || freehand_drawing_mode != DrawingMode::None)))) {
+    if (doc() && !is_menu_focused() &&
+        (button == Qt::MiddleButton || button == Qt::BackButton || button == Qt::ForwardButton)) {
         setFocus(Qt::MouseFocusReason);
         if (is_drawing || temporary_eraser_active || brush_eraser_enabled) return;
         if (button == Qt::MiddleButton) {
             set_hand_drawing_mode(!lasso_enabled_ && freehand_drawing_mode == DrawingMode::None);
+        } else if (!lasso_enabled_ && freehand_drawing_mode == DrawingMode::None) {
+            dv()->move_pages(button == Qt::ForwardButton ? -1 : 1);
+            invalidate_render();
         } else if (button == Qt::BackButton) {
             if (lasso_enabled_) set_hand_drawing_mode(true);
             else toggle_ink_lasso();

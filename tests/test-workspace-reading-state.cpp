@@ -183,6 +183,14 @@ static void run() {
         check(canvas->current_freehand_type == 'r', "button five selects wheel color");
         click(Qt::MiddleButton);
         check(!canvas->should_draw(false), "middle click stops drawing");
+        view(canvas,1.5,1800);
+        const int page = canvas->dv()->get_center_page_number();
+        const int left_page = fresh->dv()->get_center_page_number();
+        click(Qt::ForwardButton);
+        check(canvas->dv()->get_center_page_number() == page - 1, "button five moves up a page");
+        click(Qt::BackButton);
+        check(canvas->dv()->get_center_page_number() == page, "button four moves down a page");
+        check(fresh->dv()->get_center_page_number() == left_page, "mouse navigation stays in the clicked pane");
 #endif
         fresh->toggle_local_canvas(); settle();
         check(!fresh->split_pane_ && fresh->doc()->get_path()==b, "close from canvas keeps PDF");
