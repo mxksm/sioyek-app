@@ -47,8 +47,8 @@ static void check_zoom_and_image(MainWidget* pane) {
         view->set_zoom_level(invalid,true);
         check(view->get_zoom_level()==10 && std::isfinite(view->get_offset_y()), "invalid scale rejected");
     }
-    view->set_zoom_level(1,true);
-    view->goto_page(0);
+    view->set_zoom_level(1.5,true);
+    view->set_offset_y(396);
     pane->validate_render();settle();
     auto doc = pane->doc();
     QImage image(120,60,QImage::Format_ARGB32);
@@ -66,7 +66,9 @@ static void check_zoom_and_image(MainWidget* pane) {
         2*(corners[1].pos.y-corners[0].pos.y))<0.01,"aspect ratio preserved");
     pane->stop_ink_lasso();
     const auto frame = pane->opengl_widget->grabFramebuffer();
-    auto pixel = frame.pixelColor(frame.width()/2,frame.height()/2);
+    const auto point = AbsoluteDocumentPos{(corners[0].pos.x+corners[1].pos.x)/2,
+        (corners[0].pos.y+corners[1].pos.y)/2}.to_window(view);
+    auto pixel = frame.pixelColor(qRound(point.x*pane->devicePixelRatioF()),qRound(point.y*pane->devicePixelRatioF()));
     check(pixel.red()>235 && pixel.green()<30 && pixel.blue()>130 && pixel.blue()<165,"image rendered at center");
     doc->undo_freehand_drawing();
     check(doc->get_page_drawings(page).empty(),"undo image paste");
@@ -77,6 +79,52 @@ static void check_zoom_and_image(MainWidget* pane) {
     auto saved = doc->get_page_drawings(page);
     check(saved.size()==1 && saved.front().image && saved.front().image->pixels.pixelColor(0,0)==image.pixelColor(0,0),
           "image survives sidecar reload");
+    doc->delete_all_drawings();
+    doc->persist_drawings();
+}
+static void check_image_over_ink(MainWidget* pane) {
+    auto doc = pane->doc();
+    auto view = pane->dv();
+    view->set_zoom_level(1.5,true);
+    view->set_offset_x(0);
+    view->set_offset_y(792+396);
+    pane->validate_render(); settle();
+    auto center = pane->laser_position(pane->central_widget->mapTo(pane, pane->central_widget->rect().center()));
+    const float x = center.x(), y = center.y();
+    FreehandDrawing stroke;
+    stroke.type = 'r';
+    stroke.creattion_time = QDateTime::currentDateTime();
+    stroke.points = {{{x-95,y},10},{{x+95,y},10}};
+    doc->add_freehand_drawing(stroke);
+    auto sample = [&](int dx, int dy) {
+        auto frame = pane->opengl_widget->grabFramebuffer();
+        auto point = AbsoluteDocumentPos{x+dx,y+dy}.to_window(view);
+        return frame.pixelColor(qRound(point.x*pane->devicePixelRatioF()), qRound(point.y*pane->devicePixelRatioF()));
+    };
+    auto ink = sample(0,0);
+    check(ink.red()>ink.green()+60, "stroke visible before paste");
+    // The viewport center is still on page two, but the pointer is on page three.
+    view->set_offset_y(2*792-40);
+    pane->validate_render(); settle();
+    check(view->get_center_page_number()==1, "viewport straddles page two and three");
+    QImage image(120,60,QImage::Format_ARGB32);
+    image.fill(QColor(17,249,149));
+    QApplication::clipboard()->setImage(image);
+    auto target = view->document_to_window_pos_in_pixels_uncentered({2,306,90});
+    InkLasso::paste_image(pane, pane->central_widget->mapToGlobal(QPoint(target.x,target.y)));
+    auto items = doc->get_page_drawings(2);
+    check(items.size()==1 && items.front().image, "image starts in right pane on third page");
+    const auto& corners = items.front().points;
+    pane->ink_lasso_->press({(corners[0].pos.x+corners[1].pos.x)/2,
+                             (corners[0].pos.y+corners[1].pos.y)/2});
+    pane->ink_lasso_->release(center);
+    view->set_offset_y(y);
+    pane->validate_render(); settle();
+    check(doc->get_page_drawings(1).size()==2 && doc->get_page_drawings(2).empty(), "move preserves ink and transfers image");
+    check(sample(0,12).green()>235 && sample(0,12).red()<35,"moved image visible");
+    check(sample(0,0)==ink && sample(80,0)==ink,"ink visible on and beside moved image");
+    pane->stop_ink_lasso();
+    pane->set_status_message(L"");
     doc->delete_all_drawings();
     doc->persist_drawings();
 }
@@ -288,6 +336,7 @@ static void run(){try{
     owner->toggle_statusbar(); // hidden -> automatic
     owner->toggle_statusbar(); // automatic -> visible for the remaining geometry checks
     owner->toggle_split();settle();auto right=owner->split_pane_.data();check(right,"split exists");
+    owner->focus_split_pane(1); check_image_over_ink(right); owner->focus_split_pane(0);
     right->dv()->goto_page(2);right->validate_ui();check_status(owner);check_status(right);
     check(QString::fromStdWString(right->get_status_string(false)).startsWith("3 /"),"split panes have independent counters");
     owner->toggle_statusbar(); // hidden

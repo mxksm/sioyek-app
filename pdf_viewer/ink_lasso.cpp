@@ -142,7 +142,7 @@ bool InkLasso::paste(QPointF center, char reg) {
     return insert(center, *it->second);
 }
 
-void InkLasso::paste_image(MainWidget* pane) {
+void InkLasso::paste_image(MainWidget* pane, QPoint globalPointer) {
     if (!pane->doc() || pane->is_rotated() || pane->is_scratchpad_mode()) return;
     auto clipboard = QApplication::clipboard();
     auto pixels = clipboard->image();
@@ -170,18 +170,34 @@ void InkLasso::paste_image(MainWidget* pane) {
         return;
     }
     auto view = pane->central_widget;
-    auto center = pane->laser_position(view->mapTo(pane, view->rect().center()));
     auto doc = pane->doc();
-    const int page = pane->dv()->get_center_page_number();
-    if (page < 0 || page >= doc->num_pages()) return;
-    const auto origin = DocumentPos{page,0,0}.to_absolute(doc);
-    const double zoom = pane->dv()->get_zoom_level();
-    const double pw = doc->get_page_width(page), ph = doc->get_page_height(page);
-    const double scale = std::min({1.0/zoom, 0.75*std::min(pw, view->width()/zoom)/natural.width(),
-                                  0.75*std::min(ph, view->height()/zoom)/natural.height()});
+    auto dv = pane->dv();
+    const QPoint pointer = view->mapFromGlobal(globalPointer);
+    std::vector<int> pages;
+    dv->get_visible_pages(dv->get_view_height(), pages);
+    // A viewport can straddle two canvas sheets. Fit within the visible part
+    // of the pointed-at sheet, falling back to the largest visible sheet.
+    QRectF target;
+    for (int page : pages) {
+        const auto top = dv->document_to_window_pos_in_pixels_uncentered({page,0,0});
+        const auto bottom = dv->document_to_window_pos_in_pixels_uncentered(
+            {page,doc->get_page_width(page),doc->get_page_height(page)});
+        const auto visible = QRectF(QPointF(top.x,top.y),QPointF(bottom.x,bottom.y)).intersected(view->rect());
+        if (visible.width() < 2 || visible.height() < 2) continue;
+        if (visible.contains(pointer)) {
+            target = visible;
+            break;
+        }
+        if (visible.width()*visible.height() > target.width()*target.height()) target = visible;
+    }
+    if (target.isEmpty()) {
+        pane->set_status_message(L"Scroll a page into view to paste an image");
+        return;
+    }
+    const QPointF center = pane->laser_position(view->mapTo(pane, QPoint()) + target.center());
+    const double scale = std::min({1.0, 0.75*target.width()/natural.width(),
+                                  0.75*target.height()/natural.height()}) / dv->get_zoom_level();
     const float w = natural.width()*scale, h = natural.height()*scale;
-    center.setX(std::clamp<double>(center.x(), origin.x+w/2, origin.x+pw-w/2));
-    center.setY(std::clamp<double>(center.y(), origin.y+h/2, origin.y+ph-h/2));
     FreehandDrawing image;
     image.type = 'e';
     image.points = {{{0,0},1},{{w,h},1}};

@@ -1574,6 +1574,10 @@ void PdfViewOpenGLWidget::my_render(QPainter* painter) {
     if (painting_images) {
         painter->restore();
         painter->beginNativePainting();
+        // QPainter switches VAOs. Restore the PDF renderer before binding ink buffers.
+        glDisable(GL_CULL_FACE);
+        glDisable(GL_BLEND);
+        glBindVertexArray(vertex_array_object);
         bind_default();
     }
     std::vector<int> neighbors;

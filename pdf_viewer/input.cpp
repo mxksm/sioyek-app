@@ -3266,7 +3266,7 @@ public:
 class PasteImageCommand : public Command {
 public:
     static inline const std::string cname = "paste_image";
-    static inline const std::string hname = "Paste clipboard image at pane center";
+    static inline const std::string hname = "Paste clipboard image on the visible page under the pointer";
     PasteImageCommand(MainWidget* w) : Command(cname, w) {}
     void perform() override { InkLasso::paste_image(widget); }
 };
