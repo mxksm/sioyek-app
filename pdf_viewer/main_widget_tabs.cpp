@@ -71,11 +71,29 @@ void MainWidget::update_recent_tab_switcher() {
         changed = list->item(i)->data(Qt::UserRole).toString() != QString::fromStdWString(paths[i]);
     if (changed) {
         list->clear();
+        QHash<QString, QString> sources;
+        for (const auto& pdf : window_tabs.paths())
+            sources.insert(local_canvas_path(pdf), QString::fromStdWString(pdf));
         for (const auto& path : paths) {
             const auto filename = QString::fromStdWString(path);
-            auto item = new QListWidgetItem(QString("%1: %2")
-                .arg(window_tabs.index(path) + 1).arg(QFileInfo(filename).completeBaseName()), list);
+            QString detail = PathPresentation().display(filename);
+            QString label;
+            if (filename == blank_canvas_path()) {
+                label = detail = "Global canvas";
+            } else if (is_local_canvas(QFileInfo(filename))) {
+                const auto source = sources.value(filename);
+                if (source.isEmpty()) {
+                    label = detail = "Local canvas · " + QFileInfo(filename).baseName().left(8);
+                } else {
+                    label = "Canvas · " + QFileInfo(source).fileName();
+                    detail = PathPresentation().display(source);
+                }
+            } else {
+                label = QString("%1: %2").arg(window_tabs.index(path) + 1).arg(QFileInfo(filename).completeBaseName());
+            }
+            auto item = new QListWidgetItem(label, list);
             item->setData(Qt::UserRole, filename);
+            item->setData(Qt::UserRole + 1, detail);
             item->setSizeHint(QSize(0, 36));
         }
     }
@@ -92,7 +110,7 @@ void MainWidget::update_recent_tab_switcher() {
     const int selected = window_tabs.cycling_index();
     list->setCurrentRow(selected);
     popup->detail->setText(popup->detail->fontMetrics().elidedText(
-        PathPresentation().display(QString::fromStdWString(paths[selected])), Qt::ElideMiddle, std::max(1, popup_width - 30)));
+        list->item(selected)->data(Qt::UserRole + 1).toString(), Qt::ElideMiddle, std::max(1, popup_width - 30)));
     popup->ensurePolished();
     const int popup_height = std::max(1, std::min(popup->preferred_height(std::min(8, int(paths.size()))), height() - 48));
     popup->setGeometry((width() - popup_width) / 2, (height() - popup_height) / 2, popup_width, popup_height);
@@ -134,13 +152,15 @@ void MainWidget::record_current_tab(bool restore_view) {
         auto state = window_tabs.state(path);
         if (state) main_document_view->set_book_state(*state);
     }
-    if (!is_blank_canvas(path)) {
-        const auto visit = tab_owner()->rearranging_panes_ ? WindowTabs<OpenedBookState>::Visit::Preserve : WindowTabs<OpenedBookState>::Visit::Record;
+    const auto visit = tab_owner()->rearranging_panes_ ? WindowTabs<OpenedBookState>::Visit::Preserve : WindowTabs<OpenedBookState>::Visit::Record;
+    if (is_blank_canvas(path)) {
+        tab_owner()->window_tabs.select_hidden(path, visit);
+    } else {
         window_tabs.select(path, visit);
         if (split_owner_) split_owner_->window_tabs.select(path, visit);
-        if (!tab_owner()->rearranging_panes_)
-            tab_owner()->window_tabs.visit_pane(split_owner_ != nullptr, path);
     }
+    if (!tab_owner()->rearranging_panes_)
+        tab_owner()->window_tabs.visit_pane(split_owner_ != nullptr, path);
     refresh_titlebar();
 }
 
@@ -177,10 +197,11 @@ void MainWidget::close_current_tab(AfterClose focus) {
     if (doc() && is_blank_canvas(doc()->get_path())) {
         auto owner = tab_owner();
         owner->finish_recent_tab_cycle(false);
-        // The canvas is deliberately absent from numbered tabs and MRU, so
-        // the newest real tab is the one to return to, without closing it.
-        const auto recent = owner->window_tabs.recent_paths();
-        if (!recent.empty()) handle_goto_tab(recent.front());
+        // Closing a canvas still returns to the newest numbered PDF.
+        for (const auto& path : owner->window_tabs.recent_paths()) {
+            const int index = owner->window_tabs.index(path);
+            if (index >= 0) { select_tab(index); break; }
+        }
         owner->persist(true);
         return;
     }

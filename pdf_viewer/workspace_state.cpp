@@ -118,13 +118,13 @@ std::optional<WorkspaceSnapshot> WorkspaceSnapshot::from_json(const QJsonObject&
         pane.navigation_history = object["navigation_history"].toObject();
         for (const auto& entry : object["recent_tabs"].toArray()) {
             const auto path = entry.toString();
-            if (result.tabs.contains(path) && !pane.recent_tabs.contains(path)) pane.recent_tabs.append(path);
+            if ((result.tabs.contains(path) || canvas_token(path)) && !pane.recent_tabs.contains(path)) pane.recent_tabs.append(path);
         }
         result.panes.push_back(std::move(pane));
     }
     for (const auto& item : json["recent_tabs"].toArray()) {
         const auto path = item.toString();
-        if (result.tabs.contains(path) && !result.recent_tabs.contains(path)) result.recent_tabs.append(path);
+        if ((result.tabs.contains(path) || canvas_token(path)) && !result.recent_tabs.contains(path)) result.recent_tabs.append(path);
     }
     result.focus = result.panes.size() == 2 && json["focus"].toInt() == 1 ? 1 : 0;
     result.orientation = json["split_layout"].toString() == "stacked" ? Qt::Vertical : Qt::Horizontal;
@@ -137,9 +137,9 @@ WorkspaceSnapshot WorkspaceSnapshot::available(const std::function<bool(const QS
     result.tabs.clear();
     result.recent_tabs.clear();
     for (const auto& path : tabs) if (exists(path)) result.tabs.append(path);
-    for (const auto& path : recent_tabs) if (result.tabs.contains(path)) result.recent_tabs.append(path);
+    for (const auto& path : recent_tabs) if (result.tabs.contains(path) || canvas_token(path)) result.recent_tabs.append(path);
     for (auto& pane : result.panes) {
-        pane.recent_tabs.removeIf([&](const auto& path) { return !result.tabs.contains(path); });
+        pane.recent_tabs.removeIf([&](const auto& path) { return !result.tabs.contains(path) && !canvas_token(path); });
         for (auto it = pane.tab_views.begin(); it != pane.tab_views.end();) {
             if (!result.tabs.contains(it.key())) it = pane.tab_views.erase(it);
             else ++it;

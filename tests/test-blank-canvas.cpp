@@ -112,7 +112,12 @@ static void run() {
         pane->open_blank_canvas();
         pane->cycle_recent_tab(1); pane->finish_recent_tab_cycle(true);
         check(pane->doc()->get_path() == real, "Ctrl+Tab from canvas selects the most recent real PDF");
-        pane->execute_macro_if_enabled(L"new_tab");
+        pane->cycle_recent_tab(1); pane->finish_recent_tab_cycle(true);
+        check(pane->doc() == canvas, "Ctrl+Tab returns to the global canvas");
+        pane->execute_macro_if_enabled(L"goto_recent_tab");
+        check(pane->doc()->get_path() == real, "alternate returns to the PDF");
+        pane->execute_macro_if_enabled(L"goto_recent_tab");
+        check(pane->doc() == canvas, "alternate returns to the global canvas");
         pane->persist(true);
         auto sessions = get_last_saved_windows_states();
         check(sessions.size() == 1 && is_blank_canvas(sessions[0].tabs[sessions[0].selected_tab()]),

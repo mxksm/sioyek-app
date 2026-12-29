@@ -211,6 +211,12 @@ bool MainWidget::apply_workspace_snapshot(const persistence::WorkspaceSnapshot& 
     owner->window_tabs = {};
     owner->remembered_split_view_.reset();
     owner->open_tabs(paths);
+    auto restore_recent_path = [&](const QString& token) {
+        const auto path = get_canonical_path(restored_path(token));
+        if (is_blank_canvas(path))
+            owner->window_tabs.select_hidden(path, WindowTabs<OpenedBookState>::Visit::Preserve);
+        return path;
+    };
     auto open_pane = [&](MainWidget* pane, const persistence::PaneSnapshot& state) {
         const auto path = restored_path(state.path);
         pane->open_document(path);
@@ -225,7 +231,7 @@ bool MainWidget::apply_workspace_snapshot(const persistence::WorkspaceSnapshot& 
             pane->window_tabs.save(restored_path(it.key()), *it);
         pane->main_document_view->set_book_state(state.view);
         for (auto it = state.recent_tabs.crbegin(); it != state.recent_tabs.crend(); ++it)
-            owner->window_tabs.visit_pane(pane != owner, get_canonical_path(restored_path(*it)));
+            owner->window_tabs.visit_pane(pane != owner, restore_recent_path(*it));
         pane->record_current_tab(false);
         pane->restore_navigation_history(state.navigation_history);
         pane->invalidate_render();
@@ -248,7 +254,7 @@ bool MainWidget::apply_workspace_snapshot(const persistence::WorkspaceSnapshot& 
         owner->focus_split_pane(snapshot.focus);
     } else owner->setFocus();
     std::vector<std::wstring> recent;
-    for (const auto& path : snapshot.recent_tabs) recent.push_back(get_canonical_path(restored_path(path)));
+    for (const auto& path : snapshot.recent_tabs) recent.push_back(restore_recent_path(path));
     owner->window_tabs.restore_recent(recent);
     owner->active_pane()->reveal_navigation_ui(true);
     owner->refresh_titlebar();

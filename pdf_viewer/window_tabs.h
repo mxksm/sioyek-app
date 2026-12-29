@@ -14,13 +14,17 @@ template<class State> class WindowTabs {
     std::vector<std::wstring> pane_recent[2];
     std::vector<std::wstring> cycle_order;
     int cycle_index = 0;
+    bool selected_during_cycle = false;
+    bool registered(const std::wstring& path) const {
+        return std::find(recent.begin(), recent.end(), path) != recent.end();
+    }
     void promote(const std::wstring& path) {
         recent.erase(std::remove(recent.begin(), recent.end(), path), recent.end());
         recent.insert(recent.begin(), path);
     }
 public:
     void visit_pane(bool second, const std::wstring& path) {
-        if (index(path) < 0) return;
+        if (!registered(path)) return;
         auto& order = pane_recent[second];
         order.erase(std::remove(order.begin(), order.end(), path), order.end());
         order.insert(order.begin(), path);
@@ -40,14 +44,16 @@ public:
     void finish_cycle() {
         if (cycle_order.empty()) return;
         cycle_order.clear();
-        if (selected >= 0) promote(entries[selected].path);
+        if (selected_during_cycle && selected >= 0) promote(entries[selected].path);
+        selected_during_cycle = false;
     }
     std::wstring cycle_recent(const std::wstring& current, bool backwards) {
-        if (entries.empty()) return {};
+        if (recent.empty()) return {};
         if (cycle_order.empty()) {
-            if (index(current) >= 0) promote(current);
+            const bool known = registered(current);
+            if (known) promote(current);
             cycle_order = recent;
-            cycle_index = index(current) >= 0 || backwards ? 0 : int(recent.size()) - 1;
+            cycle_index = known || backwards ? 0 : int(recent.size()) - 1;
         }
         const int count = int(cycle_order.size());
         cycle_index = (cycle_index + (backwards ? count - 1 : 1)) % count;
@@ -62,7 +68,7 @@ public:
         finish_cycle();
         std::vector<std::wstring> restored;
         auto append = [&](const std::wstring& path) {
-            if (index(path) >= 0 && std::find(restored.begin(), restored.end(), path) == restored.end())
+            if (registered(path) && std::find(restored.begin(), restored.end(), path) == restored.end())
                 restored.push_back(path);
         };
         for (const auto& path : paths) append(path);
@@ -87,7 +93,16 @@ public:
             if (!cycle_order.empty() && cycle_order[cycle_index] != path) finish_cycle();
             selected = i;
             if (cycle_order.empty()) promote(path);
+            else selected_during_cycle = true;
         }
+    }
+    // Canvases participate in switching without occupying a numbered slot.
+    void select_hidden(const std::wstring& path, Visit visit = Visit::Record) {
+        if (path.empty()) return;
+        if (visit == Visit::Record) {
+            finish_cycle();
+            promote(path);
+        } else if (!registered(path)) recent.push_back(path);
     }
     // Layout restoration can select an existing tab without inventing a visit.
     // This is deliberately separate from add(path, false), which only registers
@@ -125,7 +140,11 @@ public:
             order.erase(std::remove(order.begin(), order.end(), path), order.end());
         entries.erase(entries.begin() + i);
         if (i < selected) --selected;
-        else if (i == selected) selected = recent.empty() ? -1 : index(recent.front());
+        else if (i == selected) {
+            selected = -1;
+            for (const auto& candidate : recent)
+                if ((selected = index(candidate)) >= 0) break;
+        }
     }
     void rename(const std::wstring& old_path, const std::wstring& new_path) {
         finish_cycle();

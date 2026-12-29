@@ -156,8 +156,12 @@ void MainWidget::focus_split_pane(int side) {
     ++owner->split_focus_generation_;
     owner->focused_pane_ = target;
     target->setFocus(Qt::ShortcutFocusReason);
-    if (target->doc() && !is_blank_canvas(target->doc()->get_path()))
-        owner->window_tabs.select(target->doc()->get_path(), owner->rearranging_panes_ ? WindowTabs<OpenedBookState>::Visit::Preserve : WindowTabs<OpenedBookState>::Visit::Record);
+    if (target->doc()) {
+        const auto& path = target->doc()->get_path();
+        const auto visit = owner->rearranging_panes_ ? WindowTabs<OpenedBookState>::Visit::Preserve : WindowTabs<OpenedBookState>::Visit::Record;
+        if (is_blank_canvas(path)) owner->window_tabs.select_hidden(path, visit);
+        else owner->window_tabs.select(path, visit);
+    }
     owner->update_split_focus();
     owner->refresh_titlebar();
 }

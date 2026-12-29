@@ -5955,8 +5955,12 @@ void MainWidget::focusInEvent(QFocusEvent* ev) {
     const auto reason = ev->reason();
     const bool selecting_pane = reason == Qt::MouseFocusReason || reason == Qt::TabFocusReason ||
         reason == Qt::BacktabFocusReason || reason == Qt::ShortcutFocusReason;
-    if (selecting_pane && doc() && !is_blank_canvas(doc()->get_path()))
-        owner->window_tabs.select(doc()->get_path(), owner->rearranging_panes_ ? WindowTabs<OpenedBookState>::Visit::Preserve : WindowTabs<OpenedBookState>::Visit::Record);
+    if (selecting_pane && doc()) {
+        const auto& path = doc()->get_path();
+        const auto visit = owner->rearranging_panes_ ? WindowTabs<OpenedBookState>::Visit::Preserve : WindowTabs<OpenedBookState>::Visit::Record;
+        if (is_blank_canvas(path)) owner->window_tabs.select_hidden(path, visit);
+        else owner->window_tabs.select(path, visit);
+    }
     owner->update_split_focus();
     owner->refresh_titlebar();
     int index = -1;

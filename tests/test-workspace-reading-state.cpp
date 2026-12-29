@@ -153,10 +153,23 @@ static void run() {
         check(canvas->doc()->get_path() == local_canvas_path(a).toStdWString(), "switching PDFs leaves canvas alone");
         fresh->toggle_local_canvas(); settle();
         check(canvas->doc()->get_path() == local_canvas_path(b).toStdWString(), "explicit canvas switch");
+        canvas->open_blank_canvas();
+        check(canvas->doc()->get_path() == blank_canvas_path().toStdWString(), "global canvas in right pane");
+        canvas->execute_macro_if_enabled(L"goto_recent_tab");
+        check(canvas->doc()->get_path() == local_canvas_path(b).toStdWString(), "alternate returns to local canvas");
+        fresh->cycle_recent_tab(1); fresh->finish_recent_tab_cycle(true);
+        check(canvas->doc()->get_path() == blank_canvas_path().toStdWString(), "cycle to global canvas");
+        fresh->cycle_recent_tab(1); fresh->finish_recent_tab_cycle(true);
+        check(canvas->doc()->get_path() == local_canvas_path(b).toStdWString() && fresh->doc()->get_path()==b,
+              "cycle back to local canvas without changing left pane");
+        check(fresh->window_tabs.index(canvas->doc()->get_path()) < 0 && fresh->window_tabs.index(blank_canvas_path().toStdWString()) < 0,
+              "both canvases remain unnumbered");
         auto layout = fresh->capture_workspace(false);
         check(fresh->apply_workspace(layout,error,false), "restore local canvas layout");
         canvas = fresh->split_pane_.data();
         check(canvas && canvas->doc()->get_path() == local_canvas_path(b).toStdWString(), "restore correct canvas");
+        check(fresh->window_tabs.alternate(true,canvas->doc()->get_path()) == blank_canvas_path().toStdWString(),
+              "restore canvas alternate history");
 #ifdef Q_OS_MACOS
         fresh->focus_split_pane(1);
         auto mouse = [&](QEvent::Type type, Qt::MouseButton button, QPoint global) {

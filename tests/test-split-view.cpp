@@ -541,7 +541,10 @@ static void test_split() {
         check(left->window_tabs.paths() == std::vector<std::wstring>({b,c,a}) &&
             left->doc()->get_path() == a && left->get_current_tab_index() == 2,
             "Shift+period moves current tab right and stops at endpoint");
-        check(left->get_current_tabs_file_names() == L"[active] 2\n" + b + L"\n" + c + L"\n" + a,
+        const auto reordered = persistence::decode_session(QString::fromStdWString(left->get_current_tabs_file_names()).toUtf8());
+        check(reordered.size() == 1 && reordered.front().active_tab == 2 &&
+            reordered.front().tabs == std::vector<std::wstring>({b,c,a}) &&
+            reordered.front().recent_tabs == left->window_tabs.recent_paths(),
             "session records the reordered tabs and active selection");
         shortcut(Qt::Key_Less, Qt::ShiftModifier);
         shortcut(Qt::Key_Less, Qt::ShiftModifier);
@@ -551,6 +554,8 @@ static void test_split() {
         check(right && right->window() == left, "two panes in one native window");
         check(left->pdf_splitter_->count() == 2, "exactly two panes");
         check(left->active_pane() == right, "split focuses right");
+        // The reopen test intentionally leaves the horizontal divider at 70%.
+        left->adjust_split_divider(0); settle();
         check(left->main_window_width < left->width() * 0.6, "left coordinates use pane width");
         check(right->main_window_width < left->width() * 0.6, "right coordinates use pane width");
         test_stacked_layout(left);
