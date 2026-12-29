@@ -176,6 +176,8 @@ static void run() {
         check(canvas->should_draw(false), "button four returns to drawing");
         canvas->current_freehand_type = 'b';
         mouse(QEvent::MouseButtonPress,Qt::ForwardButton,QCursor::pos());
+        check(QApplication::overrideCursor() && QApplication::overrideCursor()->shape() == Qt::BlankCursor,
+              "button five reveals the wheel synchronously");
         mouse(QEvent::MouseMove,Qt::ForwardButton,QCursor::pos()-QPoint(0,50));
         mouse(QEvent::MouseButtonRelease,Qt::ForwardButton,QCursor::pos()-QPoint(0,50));
         check(canvas->current_freehand_type == 'r', "button five selects wheel color");

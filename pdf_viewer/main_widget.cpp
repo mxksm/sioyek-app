@@ -2137,10 +2137,10 @@ class PenColorWheel final : public QWidget {
     char initial;
 public:
     bool picked = false;
-    bool mouse_triggered = false;
+    const bool mouse_triggered;
     char selected;
-    PenColorWheel(QWidget* pane, PdfViewOpenGLWidget* view, char ink)
-        : QWidget(pane), initial(ink), selected(ink) {
+    PenColorWheel(QWidget* pane, PdfViewOpenGLWidget* view, char ink, bool from_mouse = false)
+        : QWidget(pane), initial(ink), mouse_triggered(from_mouse), selected(ink) {
         setAttribute(Qt::WA_TransparentForMouseEvents);
         setFocusPolicy(Qt::NoFocus);
         for (int i = 0; i < 26; ++i) {
@@ -2152,15 +2152,19 @@ public:
         const QPoint pos = pane->mapFromGlobal(origin) - QPoint(size/2, size/2);
         setGeometry(std::clamp(pos.x(), 0, pane->width()-size),
                     std::clamp(pos.y(), 0, pane->height()-size), size, size);
-        // Track motion immediately, but let quick Command shortcuts finish unseen.
-        // Destroying the wheel cancels this callback, including on shortcut override.
-        hide();
-        QTimer::singleShot(250, Qt::PreciseTimer, this, [this] {
+        auto reveal = [this] {
             QApplication::setOverrideCursor(Qt::BlankCursor);
             cursor_hidden = true;
             show();
             raise();
-        });
+        };
+        if (mouse_triggered) {
+            reveal();
+        } else {
+            // Let quick Cmd shortcuts destroy the wheel before it appears.
+            hide();
+            QTimer::singleShot(250, Qt::PreciseTimer, this, reveal);
+        }
     }
     ~PenColorWheel() override {
         if (cursor_hidden) QApplication::restoreOverrideCursor();
@@ -3966,9 +3970,7 @@ void MainWidget::mousePressEvent(QMouseEvent* mevent) {
             if (lasso_enabled_) set_hand_drawing_mode(true);
             else toggle_ink_lasso();
         } else if (!tab_owner()->pen_wheel_) {
-            auto wheel = new PenColorWheel(this, opengl_widget, current_freehand_type);
-            wheel->mouse_triggered = true;
-            tab_owner()->pen_wheel_ = wheel;
+            tab_owner()->pen_wheel_ = new PenColorWheel(this, opengl_widget, current_freehand_type, true);
         }
         return;
     }
