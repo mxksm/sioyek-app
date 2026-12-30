@@ -3368,6 +3368,8 @@ void MainWidget::handle_left_click(WindowPos click_pos, bool down, bool is_shift
         }
     }
 
+    if (!TOUCH_MODE && freehand_drawing_mode != DrawingMode::None) return;
+
     if (down == true) {
 
         OverviewSide border_index = static_cast<OverviewSide>(-1);
@@ -3792,6 +3794,10 @@ void MainWidget::mouseReleaseEvent(QMouseEvent* mevent) {
         return;
     }
 
+    // Right-down can finish a pen stroke before left-up. That release
+    // still belongs to the pen, even after the temporary eraser has stopped.
+    if (mevent->button() == Qt::LeftButton && should_draw(false)) return;
+
     if (handle_annotation_move_finish()) {
         setCursor(Qt::ArrowCursor);
         invalidate_render();
@@ -3909,6 +3915,8 @@ int MainWidget::update_recent_clicks(AbsoluteDocumentPos mouse_abspos) {
 }
 
 void MainWidget::mouseDoubleClickEvent(QMouseEvent* mevent) {
+    if (freehand_drawing_mode != DrawingMode::None || should_draw(false) || lasso_enabled_ || brush_eraser_enabled || temporary_eraser_active)
+        return mousePressEvent(mevent);
 #ifdef Q_OS_MACOS
     if (mevent->button() == Qt::MiddleButton || mevent->button() == Qt::BackButton ||
         mevent->button() == Qt::ForwardButton) return mousePressEvent(mevent);
@@ -4053,7 +4061,7 @@ void MainWidget::mousePressEvent(QMouseEvent* mevent) {
         }
     }
 
-    if (!TOUCH_MODE && mevent->button() == Qt::MouseButton::LeftButton) {
+    if (!TOUCH_MODE && freehand_drawing_mode == DrawingMode::None && mevent->button() == Qt::MouseButton::LeftButton) {
         QPoint local_mpos = mapFromGlobal(QCursor::pos());
         AbsoluteDocumentPos current_pos = WindowPos(local_mpos).to_absolute(main_document_view);
         int count = update_recent_clicks(current_pos);
@@ -10141,6 +10149,11 @@ std::string MainWidget::get_current_mode_string() {
 }
 
 void MainWidget::handle_drawing_ui_visibilty() {
+    if (freehand_drawing_mode != DrawingMode::None) {
+        is_selecting = false;
+        recent_clicks.clear();
+        clear_selected_text();
+    }
     update_drawing_cursor();
     if (!TOUCH_MODE && (draw_controls_ == nullptr)) {
         return;

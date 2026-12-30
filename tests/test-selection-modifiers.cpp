@@ -74,6 +74,29 @@ static void test_plain_selection_click(MainWidget* pane) {
  const auto after=pane->dv()->get_offsets(); check(before.x==after.x && before.y==after.y,"plain selection click does not navigate");
  check(pane->overview_under_pos(WindowPos(target)),"explicit overview action still previews inferred references");
  pane->set_overview_page({});
+ pane->set_hand_drawing_mode(true);
+ auto ink_event = [&](QEvent::Type type, QPoint pos, Qt::MouseButton button, Qt::MouseButtons held) {
+  QMouseEvent event(type,pos,pane->mapToGlobal(pos),button,held,Qt::NoModifier);
+  QApplication::sendEvent(pane,&event);
+  check(!pane->is_selecting && pane->dv()->selected_character_rects.empty(),"drawing never selects text");
+ };
+ for(auto first : {Qt::LeftButton,Qt::RightButton}) {
+  const auto second = first==Qt::LeftButton ? Qt::RightButton : Qt::LeftButton;
+  for(auto up : {Qt::RightButton,Qt::LeftButton}) {
+   const auto last = up==Qt::LeftButton ? Qt::RightButton : Qt::LeftButton;
+   ink_event(QEvent::MouseButtonPress,start,first,first);
+   ink_event(QEvent::MouseButtonPress,start,second,first|second);
+   ink_event(QEvent::MouseMove,target,Qt::NoButton,first|second);
+   ink_event(QEvent::MouseButtonRelease,target,up,last);
+   ink_event(QEvent::MouseMove,end,Qt::NoButton,last);
+   settle();
+   ink_event(QEvent::MouseButtonRelease,end,last,Qt::NoButton);
+   check(!pane->is_drawing && !pane->temporary_eraser_active,"both ink tools released");
+  }
+ }
+ ink_event(QEvent::MouseButtonDblClick,start,Qt::LeftButton,Qt::LeftButton);
+ ink_event(QEvent::MouseButtonRelease,end,Qt::LeftButton,Qt::NoButton);
+ pane->set_hand_drawing_mode(false);
 }
 static void run(){try{
  // Replace external/navigation actions with an observable harmless macro.
