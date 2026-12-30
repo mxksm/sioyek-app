@@ -1197,7 +1197,7 @@ void PdfViewOpenGLWidget::render_page(int page_number, bool in_overview, ColorPa
             zoom_level,
             devicePixelRatioF(),
             &rendered_width,
-            &rendered_height, pinch_preview);
+            &rendered_height, pinch_preview, this);
 
         if (is_helper && !texture){
             is_helper_waiting_for_render = true;

@@ -726,6 +726,19 @@ static void test_reload() {
         const auto path = test_directory + "/generated.pdf";
         expect_page(widget, Qt::red, 3);
         qInfo("PASS: initial fixture rendered");
+        // Check the first paint before the event loop can deliver render_advance.
+        // Even a visually identical recompile used to paint a blank placeholder.
+        for (auto color : {Qt::red, Qt::red, Qt::blue}) {
+            replace_pdf(path, pdf_bytes(3, color), true);
+            widget->reload(false);
+            const auto frame = widget->opengl_widget->grabFramebuffer();
+            check(!frame.isNull(), "first reload frame exists");
+            const auto pixel = frame.pixelColor(frame.width()/2, frame.height()/2);
+            check(pixel.green() < 12 && (pixel.red() > 240 || (color == Qt::blue && pixel.blue() > 240)),
+                  "first frame keeps the old page until its replacement is ready");
+            expect_page(widget, color, 3);
+        }
+        qInfo("PASS: continuous first frames on unchanged and changed reloads");
         test_search_reload(widget);
         test_search_reload(widget, false);
         widget->open_document(path.toStdWString());

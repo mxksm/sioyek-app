@@ -179,7 +179,7 @@ void PdfRenderer::add_request(std::wstring document_path,
 
 //should only be called from the main thread
 
-GLuint PdfRenderer::find_rendered_page(std::wstring path, int page, bool should_render_annotations, int index, int num_h_slices, int num_v_slices, float zoom_level, float display_scale, int* page_width, int* page_height, bool preview) {
+GLuint PdfRenderer::find_rendered_page(std::wstring path, int page, bool should_render_annotations, int index, int num_h_slices, int num_v_slices, float zoom_level, float display_scale, int* page_width, int* page_height, bool preview, QWidget* owner) {
     //fz_document* doc = get_document_with_path(path);
     if (path.size() > 0) {
         RenderRequest req;
@@ -194,8 +194,22 @@ GLuint PdfRenderer::find_rendered_page(std::wstring path, int page, bool should_
         cached_response_mutex.lock();
         req.generation = document_generation.load();
         GLuint result = 0;
+        GLuint previous = 0;
+        const auto frame = visible_textures.find(owner);
         for (auto& cached_resp : cached_responses) {
             if (cached_resp.pending) continue;
+            // Only bridge a reload with a texture this pane actually displayed.
+            // Match every render parameter except the document generation.
+            if (cached_resp.invalid && cached_resp.texture && frame != visible_textures.end() &&
+                frame->second.previous.count(cached_resp.texture)) {
+                auto old = req;
+                old.generation = cached_resp.request.generation;
+                if (old == cached_resp.request) {
+                    previous = cached_resp.texture;
+                    if (page_width) *page_width = cached_resp.width;
+                    if (page_height) *page_height = cached_resp.height;
+                }
+            }
 
             if ((cached_resp.request == req) && (cached_resp.invalid == false)) {
                 cached_resp.last_access_time = QDateTime::currentMSecsSinceEpoch();
@@ -252,6 +266,11 @@ GLuint PdfRenderer::find_rendered_page(std::wstring path, int page, bool should_
         }
         cached_response_mutex.unlock();
         wake_for_pixmap_cleanup();
+        if (!result && previous) {
+            // The old frame is display-only. Always queue the new revision.
+            add_request(path, page, should_render_annotations, zoom_level, display_scale, index, num_h_slices, num_v_slices);
+            result = previous;
+        }
         if (result == 0) {
             auto fallback = try_closest_rendered_page(
                 path,
@@ -327,7 +346,11 @@ GLuint PdfRenderer::try_closest_rendered_page(std::wstring doc_path, int page, b
 }
 
 void PdfRenderer::begin_frame(QWidget* owner) {
-    visible_textures[owner]={owner,{}};
+    auto& frame = visible_textures[owner];
+    frame.previous.clear();
+    if (frame.owner == owner) frame.previous.swap(frame.textures);
+    else frame.textures.clear();
+    frame.owner = owner;
 }
 void PdfRenderer::protect_texture(QWidget* owner, GLuint texture) {
     if (texture) visible_textures[owner].textures.insert(texture);
